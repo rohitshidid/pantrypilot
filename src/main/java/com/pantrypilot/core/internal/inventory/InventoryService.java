@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -155,10 +156,21 @@ public class InventoryService {
         Map<Long, String> userNames = households.displayNames(recent.stream().map(InventoryTxn::getUserId).toList());
         Map<Long, Ingredient> byId = ingredientsOf(entries.values().stream()
                 .flatMap(List::stream).map(LedgerEntry::getIngredientId).toList());
+        // Another member's private items stay private in the audit log too, as they do in the pantry.
+        Set<Long> othersPrivate = lots.findAllById(entries.values().stream().flatMap(List::stream)
+                        .map(LedgerEntry::getLotId).distinct().toList()).stream()
+                .filter(lot -> lot.getPrivateOwnerId() != null && lot.getPrivateOwnerId() != userId)
+                .map(Lot::getId)
+                .collect(Collectors.toSet());
 
         List<TxnView> views = new ArrayList<>();
         for (InventoryTxn txn : recent) {
-            List<EntryView> lines = entries.getOrDefault(txn.getId(), List.of()).stream()
+            List<LedgerEntry> rows = entries.getOrDefault(txn.getId(), List.of());
+            if (!rows.isEmpty() && rows.stream().allMatch(e -> othersPrivate.contains(e.getLotId()))) {
+                continue;
+            }
+            List<EntryView> lines = rows.stream()
+                    .filter(e -> !othersPrivate.contains(e.getLotId()))
                     .map(e -> new EntryView(e.getLotId(), e.getIngredientId(), byId.get(e.getIngredientId()).getName(),
                             e.getType(), e.getDelta(), e.getUnit()))
                     .toList();
