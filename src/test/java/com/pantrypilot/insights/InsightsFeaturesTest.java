@@ -58,6 +58,21 @@ class InsightsFeaturesTest {
     }
 
     @Test
+    void errorsExplainWhatToFixInTheSameShapeAsCore() throws Exception {
+        String root = "/api/insights/households/" + newHousehold();
+        mvc.perform(put(root + "/thresholds").param("userId", "1").contentType(APPLICATION_JSON)
+                        .content("{\"ingredient\":\"xyzzy\",\"unit\":\"COUNT\",\"minimum\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("\"xyzzy\" is not in the catalog"));
+        mvc.perform(get(root + "/analytics").param("userId", "1").param("days", "0"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("Choose 1 to 365 days"));
+        mvc.perform(get(root + "/shopping-list").param("userId", "99999"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("Household membership required"));
+        mvc.perform(get(root + "/analytics").param("userId", "1").param("days", "seven"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
+    }
+
+    @Test
     void anotherMemberCannotSeePrivateLotHistoryOrUsage() throws Exception {
         JsonNode home = request(post("/api/core/households"), "{\"name\":\"History privacy\"}");
         long id = home.path("id").asLong();

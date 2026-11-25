@@ -36,4 +36,23 @@ class DashboardClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void theServersReasonIsShownInsteadOfAGenericMessage() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] body = "{\"error\":\"\\\"xyzzy\\\" is not in the catalog\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(400, body.length);
+            try (var os = exchange.getResponseBody()) { os.write(body); }
+        });
+        server.start();
+        try {
+            var api = new DashboardClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+            var failure = assertThrows(java.io.IOException.class,
+                    () -> api.threshold(8, 17, "xyzzy", "COUNT", java.math.BigDecimal.ONE));
+            assertEquals("\"xyzzy\" is not in the catalog", failure.getMessage());
+        } finally {
+            server.stop(0);
+        }
+    }
 }

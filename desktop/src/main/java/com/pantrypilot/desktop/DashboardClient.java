@@ -52,6 +52,16 @@ final class DashboardClient {
         return read(insights(household) + "/cook-now?userId=" + user + "&url=" + URLEncoder.encode(url, StandardCharsets.UTF_8));
     }
 
+    /** The server answers errors as {"error": "..."}; that text says what to fix. */
+    private String serverReason(String body) {
+        try {
+            JsonNode error = mapper.readTree(body).path("error");
+            return error.isTextual() && !error.asText().isBlank() ? error.asText() : null;
+        } catch (IOException notJson) {
+            return null;
+        }
+    }
+
     private static String insights(long household) { return "/api/insights/households/" + household; }
 
     private JsonNode read(String path) throws IOException, InterruptedException {
@@ -66,6 +76,8 @@ final class DashboardClient {
                 HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
         var response = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() / 100 != 2) {
+            String reason = serverReason(response.body());
+            if (reason != null) throw new IOException(reason);
             String message = switch (response.statusCode()) {
                 case 403 -> "This user is not a member of the household";
                 case 400 -> "Check the submitted values";
