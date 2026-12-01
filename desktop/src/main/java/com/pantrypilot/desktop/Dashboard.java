@@ -25,7 +25,7 @@ public class Dashboard extends Application {
     private final Label status = new Label();
     private final TabPane tabs = new TabPane();
     private final DashboardCharts charts = new DashboardCharts();
-    private final ListView<String> shopping = list("Shared stock meets all configured thresholds.");
+    private final ListView<String> shopping = list("Nothing is below its minimum or about to run out.");
     private final ListView<String> expiry = list("No visible lots expire in the next seven days.");
     private final ListView<String> history = list("No visible changes.");
     private final ListView<String> recipes = list("No starter recipes match the current pantry.");
@@ -201,7 +201,9 @@ public class Dashboard extends Application {
         charts.show(data.analytics());
         rows(shopping, data.shopping(), row -> row.path("name").asText() + "   ·   " + (row.path("needed").isNumber()
                 ? "Buy " + amount(row,"needed") + " " + row.path("unit").asText()
-                : "Choose a threshold unit compatible with the stock"));
+                : "Choose a threshold unit compatible with the stock")
+                + ("PREDICTED_RUN_OUT".equals(row.path("reason").asText())
+                        ? "   ·   runs out by " + row.path("runsOutOn").asText() : ""));
         rows(expiry, data.expiry(), row -> row.path("expiresOn").asText() + "   ·   " + row.path("name").asText()
                 + "   ·   " + amount(row,"quantity") + " " + row.path("unit").asText());
         rows(history, data.history(), row -> {

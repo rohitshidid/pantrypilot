@@ -10,9 +10,16 @@ import org.springframework.web.bind.annotation.*;
 class ShoppingController {
     record Threshold(String ingredient, Unit unit, BigDecimal minimum) {}
     private final ShoppingLists lists;
+    private final Predictions predictions;
 
-    ShoppingController(ShoppingLists lists) {
+    ShoppingController(ShoppingLists lists, Predictions predictions) {
         this.lists = lists;
+        this.predictions = predictions;
+    }
+
+    @GetMapping("/predictions")
+    List<Predictions.Forecast> predictions(@PathVariable long household, @RequestParam long userId) {
+        return predictions.forecast(household, userId);
     }
 
     @PutMapping("/thresholds")
