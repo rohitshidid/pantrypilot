@@ -19,7 +19,9 @@ import javafx.stage.Stage;
 public class Dashboard extends Application {
     private final DashboardClient api;
     private final TextField household = new TextField("1");
-    private final TextField member = new TextField("1");
+    private final TextField email = new TextField("demo@pantrypilot.local");
+    private final PasswordField password = new PasswordField();
+    private final Button signIn = new Button("Sign in");
     private final Label status = new Label();
     private final TabPane tabs = new TabPane();
     private final DashboardCharts charts = new DashboardCharts();
@@ -27,6 +29,7 @@ public class Dashboard extends Application {
     private final ListView<String> expiry = list("No visible lots expire in the next seven days.");
     private final ListView<String> history = list("No visible changes.");
     private final ListView<String> recipes = list("No starter recipes match the current pantry.");
+    private final ListView<String> notifications = list("No notifications yet.");
     private final TextField calendarUrl = new TextField();
     private final Button refresh = new Button("Load household");
     private long activeHousehold;
@@ -43,19 +46,26 @@ public class Dashboard extends Application {
 
     @Override public void start(Stage stage) {
         household.setPrefColumnCount(4);
-        member.setPrefColumnCount(4);
+        email.setPrefColumnCount(16);
+        password.setPrefColumnCount(10);
+        password.setPromptText("password");
         var title = new Label("PantryPilot");
         title.getStyleClass().add("title");
         var space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
-        identity = new HBox(10, title, space, new Label("Household ID"), household, new Label("User ID"), member, refresh);
+        identity = new HBox(10, title, space, new Label("Email"), email, password, signIn,
+                new Label("Household ID"), household, refresh);
         identity.setAlignment(Pos.CENTER_LEFT);
         identity.setPadding(new Insets(16, 22, 16, 22));
         refresh.setOnAction(event -> load());
+        signIn.setOnAction(event -> signIn());
+        password.setOnAction(event -> signIn());
+        refresh.setDisable(true);
         var scroll = new ScrollPane(charts);
         scroll.setFitToWidth(true);
         tabs.getTabs().addAll(tab("Overview", scroll), tab("Shopping list", shoppingTab()),
-                tab("Expiry · 7 days", expiry), tab("History", history), tab("Cook now", recipeTab()));
+                tab("Expiry · 7 days", expiry), tab("History", history), tab("Cook now", recipeTab()),
+                tab("Notifications", notifications));
         var root = new BorderPane(tabs, identity, null, status, null);
         BorderPane.setMargin(status, new Insets(10, 20, 10, 20));
         var scene = new Scene(root, 1000, 760);
@@ -63,7 +73,34 @@ public class Dashboard extends Application {
         stage.setTitle("PantryPilot · Household insights");
         stage.setScene(scene);
         stage.show();
-        load();
+        tabs.setDisable(true);
+        status.setText("Sign in to load your household (the demo user's password is demo1234).");
+    }
+
+    /** Signs in, then opens the user's first household. */
+    private void signIn() {
+        String address = email.getText().strip();
+        String secret = password.getText();
+        if (address.isEmpty() || secret.isEmpty()) {
+            status.setText("Enter your email and password.");
+            return;
+        }
+        run(() -> {
+            var session = api.login(address, secret);
+            return new Object[] {session, api.households(session.userId())};
+        }, result -> {
+            var session = (DashboardClient.Session) result[0];
+            var homes = (JsonNode) result[1];
+            activeUser = session.userId();
+            password.clear();
+            refresh.setDisable(false);
+            if (homes.isArray() && !homes.isEmpty()) {
+                household.setText(homes.get(0).path("id").asText());
+                load();
+            } else {
+                status.setText("Signed in as " + session.name() + ". You are not in a household yet.");
+            }
+        });
     }
 
     private Pane shoppingTab() {
@@ -137,13 +174,16 @@ public class Dashboard extends Application {
 
     private void load() {
         long selectedHousehold;
-        long selectedUser;
+        long selectedUser = activeUser;
+        if (selectedUser < 1) {
+            status.setText("Sign in first.");
+            return;
+        }
         try {
             selectedHousehold = Long.parseLong(household.getText().strip());
-            selectedUser = Long.parseLong(member.getText().strip());
-            if (selectedHousehold < 1 || selectedUser < 1) throw new NumberFormatException();
+            if (selectedHousehold < 1) throw new NumberFormatException();
         } catch (NumberFormatException invalid) {
-            status.setText("Enter positive numeric household and user IDs.");
+            status.setText("Enter a positive numeric household ID.");
             return;
         }
         activeHousehold = 0;
@@ -151,7 +191,6 @@ public class Dashboard extends Application {
         tabs.setVisible(false);
         run(() -> api.load(selectedHousehold, selectedUser), data -> {
             activeHousehold = selectedHousehold;
-            activeUser = selectedUser;
             display(data);
             tabs.setDisable(false);
             tabs.setVisible(true);
@@ -172,6 +211,8 @@ public class Dashboard extends Application {
                     + "   ·   " + String.join(", ", entries);
         });
         showRecipes(data.recipes());
+        rows(notifications, data.notifications(), row -> row.path("at").asText().replace('T', ' ').split("\\.")[0]
+                + "   ·   " + row.path("message").asText());
         status.setText("Household " + activeHousehold + "  ·  User " + activeUser);
     }
 

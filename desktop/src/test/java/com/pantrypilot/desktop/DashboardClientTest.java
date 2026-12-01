@@ -55,4 +55,33 @@ class DashboardClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void signingInSendsTheTokenOnEveryLaterRequest() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var headers = new ArrayList<String>();
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            synchronized (headers) { headers.add(path + " " + exchange.getRequestHeaders().getFirst("Authorization")); }
+            String reply = path.equals("/api/auth/login")
+                    ? "{\"token\":\"abc.def.ghi\",\"user\":{\"id\":17,\"displayName\":\"Pat\"}}"
+                    : path.endsWith("analytics") ? "{}" : "[]";
+            byte[] body = reply.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (var os = exchange.getResponseBody()) { os.write(body); }
+        });
+        server.start();
+        try {
+            var api = new DashboardClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+            var session = api.login("pat@example.org", "correct horse");
+            assertEquals(17, session.userId());
+            assertEquals("Pat", session.name());
+            api.load(8, 17);
+            assertEquals("/api/auth/login null", headers.get(0));
+            assertTrue(headers.subList(1, headers.size()).stream().allMatch(h -> h.endsWith(" Bearer abc.def.ghi")));
+            assertTrue(headers.stream().anyMatch(h -> h.startsWith("/api/insights/households/8/notifications")));
+        } finally {
+            server.stop(0);
+        }
+    }
 }
