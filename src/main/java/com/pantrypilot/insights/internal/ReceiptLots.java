@@ -8,7 +8,6 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
-import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -22,12 +21,9 @@ class ReceiptLots {
     private static final Logger log = LoggerFactory.getLogger(ReceiptLots.class);
     private final JdbcClient db;
     private final HouseholdPantry pantry;
-    private final Environment environment;
-
-    ReceiptLots(JdbcClient db, HouseholdPantry pantry, Environment environment) {
+    ReceiptLots(JdbcClient db, HouseholdPantry pantry) {
         this.db = db;
         this.pantry = pantry;
-        this.environment = environment;
     }
 
     Map<Long, Receipt> observe(long household, long viewer, List<HouseholdPantry.Lot> lots) {
@@ -53,8 +49,7 @@ class ReceiptLots {
 
     @EventListener
     void afterChange(InventoryChanged change) {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)
-                || !environment.containsProperty("local.server.port")) return;
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return;
         var request = attributes.getRequest();
         String actor = request.getParameter("userId");
         String observed = ReceiptLots.class.getName() + change.householdId();
