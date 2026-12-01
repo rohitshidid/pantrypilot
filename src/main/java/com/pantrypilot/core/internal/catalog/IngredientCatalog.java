@@ -93,6 +93,11 @@ public class IngredientCatalog implements CatalogService, QuantityService {
     }
 
     /** Shared-catalog entries whose name or alias contains the text; everything when the text is blank. */
+    @Override
+    public Optional<String> nameOf(long ingredientId) {
+        return ingredients.findById(ingredientId).map(Ingredient::getName);
+    }
+
     public List<IngredientView> search(String text) {
         Snapshot s = snapshot();
         String key = text == null ? "" : normalize(text);

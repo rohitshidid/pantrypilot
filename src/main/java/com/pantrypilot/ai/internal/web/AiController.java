@@ -42,6 +42,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import com.pantrypilot.shared.Caller;
+import com.pantrypilot.shared.HouseholdAccess;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -50,8 +54,8 @@ import org.springframework.web.multipart.MultipartFile;
  * <p>The three POST endpoints only start a background job and answer
  * {@code 202 Accepted} with its id; the client then polls {@code GET /api/ai/jobs/{id}}.
  *
- * <p>{@code householdId} and {@code userId} are plain parameters for now. They
- * will come from the logged-in user's JWT once the core module's security is in.
+ * <p>With login on, {@code userId} always comes from the signed-in user's token
+ * (see {@link Caller}) and every household-scoped endpoint checks membership.
  */
 @RestController
 @RequestMapping("/api/ai")
@@ -70,6 +74,7 @@ public class AiController {
     private final VideoInfoFetcher videos;
     private final WebPriceSearch webSearch;
     private final AiProperties properties;
+    private final HouseholdAccess access;
     private final UrlGuard linkSyntax = new UrlGuard(true);
 
     public AiController(
@@ -83,7 +88,8 @@ public class AiController {
             OcrEngine ocr,
             VideoInfoFetcher videos,
             WebPriceSearch webSearch,
-            AiProperties properties) {
+            AiProperties properties,
+            HouseholdAccess access) {
         this.jobs = jobs;
         this.store = store;
         this.receipts = receipts;
@@ -95,6 +101,18 @@ public class AiController {
         this.videos = videos;
         this.webSearch = webSearch;
         this.properties = properties;
+        this.access = access;
+    }
+
+    /**
+     * With login on, the signed-in user must belong to the household. With login
+     * off (tests) every id is trusted, as before.
+     */
+    private void requireMember(long householdId) {
+        Long caller = Caller.signedIn();
+        if (caller != null && !access.isMember(householdId, caller)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Household membership required");
+        }
     }
 
     /** Scan one receipt photo. */
@@ -103,6 +121,7 @@ public class AiController {
             @RequestParam("image") MultipartFile image,
             @RequestParam @Positive long householdId,
             @RequestParam @Positive long userId) {
+        requireMember(householdId);
         byte[] bytes = readImage(image);
         AiJob job = jobs.submit(JobType.RECEIPT, householdId, userId, image.getOriginalFilename(),
                 () -> receipts.process(bytes, householdId, userId));
@@ -115,6 +134,7 @@ public class AiController {
             @RequestParam("images") List<MultipartFile> images,
             @RequestParam @Positive long householdId,
             @RequestParam @Positive long userId) {
+        requireMember(householdId);
         if (images.isEmpty() || images.size() > PhotoService.MAX_PHOTOS) {
             throw new AiProcessingException("Send between 1 and " + PhotoService.MAX_PHOTOS + " photos");
         }
@@ -131,25 +151,31 @@ public class AiController {
             @NotBlank @Size(max = 2000) String url,
             @Min(1) @Max(100) Integer servingsMade,
             @NotNull @Positive Long householdId,
-            @NotNull @Positive Long userId) {
+            @Positive Long userId) {    // optional with login on: the token says who is asking
     }
 
     /** Propose the deduction for cooking the recipe behind a link. */
     @PostMapping("/recipe-links")
     public ResponseEntity<JobView> recipeLink(@Valid @RequestBody RecipeLinkRequest request) {
+        long userId = Caller.resolve(request.userId());
+        requireMember(request.householdId());
         try {
             linkSyntax.check(request.url()); // refuse obviously bad links before queueing anything
         } catch (RecipeExtractionException e) {
             throw new AiProcessingException(e.getMessage());
         }
-        AiJob job = jobs.submit(JobType.LINK, request.householdId(), request.userId(), request.url(),
-                () -> links.propose(request.url(), request.servingsMade(), request.householdId(), request.userId()));
+        AiJob job = jobs.submit(JobType.LINK, request.householdId(), userId, request.url(),
+                () -> links.propose(request.url(), request.servingsMade(), request.householdId(), userId));
         return accepted(job);
     }
 
     @GetMapping("/jobs/{id}")
     public ResponseEntity<JobView> job(@PathVariable long id) {
         return store.find(id)
+                .filter(job -> {
+                    Long caller = Caller.signedIn();
+                    return caller == null || access.isMember(job.getHouseholdId(), caller);
+                })
                 .map(JobView::of)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
@@ -157,6 +183,7 @@ public class AiController {
 
     @GetMapping("/jobs")
     public List<JobView> recentJobs(@RequestParam @Positive long householdId) {
+        requireMember(householdId);
         return store.recent(householdId).stream().map(JobView::of).toList();
     }
 

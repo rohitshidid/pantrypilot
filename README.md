@@ -44,14 +44,33 @@ Settings can be changed with environment variables:
 | `PANTRYPILOT_VISION_MODEL` | `gemma4` | Any Ollama model with vision |
 | `PANTRYPILOT_TEXT_MODEL` | `gemma4` | Any Ollama text model |
 | `SEARXNG_URL` | empty | SearXNG instance for web price search; empty means ask the model |
+| `PANTRYPILOT_JWT_SECRET` | empty | Key that signs login tokens; empty means a random key, so everyone signs in again after a restart |
 
 The default database is in-memory H2, so data is lost on restart. For PostgreSQL: `docker compose up -d`, then `./mvnw spring-boot:run -Dspring-boot.run.profiles=postgres`.
+
+## Sign in
+
+Every API call except sign-up, sign-in, `/api/ai/status` and the private calendar feed needs a token. Get one, then send it as `Authorization: Bearer <token>`:
+
+```bash
+curl -s -X POST localhost:8090/api/auth/register -H 'Content-Type: application/json' \
+  -d '{"displayName":"Pat","email":"pat@example.org","password":"at least 8 characters"}'
+curl -s -X POST localhost:8090/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"demo@pantrypilot.local","password":"demo1234"}'
+```
+
+Both answer `{"token": "...", "expiresAt": "...", "user": {...}}`. Tokens are HS256 JWTs that last 12 hours (`pantrypilot.auth.token-lifetime`), and passwords are stored as bcrypt hashes. On an empty database the server creates the demo user `demo@pantrypilot.local` with the password `demo1234`.
+
+The endpoints below still show a `userId` parameter. With a token it is optional: the server fills it in from the token, and refuses with 403 if a different id is sent, in the query or in a JSON body. `GET /api/auth/me` returns the signed-in user. The AI endpoints also check that the signed-in user belongs to the household.
 
 ## Test it
 
 ```bash
 ./mvnw test
+./mvnw -f desktop/pom.xml test
 ```
+
+GitHub Actions runs both on every push to `main` and every pull request (`.github/workflows/ci.yml`). Login is switched off in most tests (`src/test/resources/config/application.yml`) so they can say who is asking with `userId`; `AuthApiTest` switches it on and tests login itself.
 
 The server tests run against H2. Insights integration tests use local HTTP and a Google Calendar fixture. The OCR tests use real Tesseract when its English language data is installed.
 
@@ -62,7 +81,7 @@ To try the real thing, start the server and use the test page:
 3. **Receipt**: upload a photo of a receipt.
 4. **Groceries**: upload one to six photos. A local vision model takes 30 to 60 seconds per photo.
 
-Each result lands in the review queue, where it can be confirmed or rejected. Confirming applies it to the pantry shown below the queue, and every change appears in the history with an Undo button. The page starts as "Demo User" in "Demo Household" (both id 1), which the server creates on an empty database.
+Each result lands in the review queue, where it can be confirmed or rejected. Confirming applies it to the pantry shown below the queue, and every change appears in the history with an Undo button. Sign in first at the top of the page: the demo user is `demo@pantrypilot.local` with the password `demo1234`, in "Demo Household" (id 1). **Register** creates a new account from the same fields.
 
 ## AI module API
 
@@ -72,7 +91,7 @@ The three POST endpoints start a background job and answer `202 Accepted` at onc
 |---|---|---|
 | `POST /api/ai/receipts` | multipart: `image`, `householdId`, `userId` | Scan a receipt |
 | `POST /api/ai/photos` | multipart: `images` (1 to 6), `householdId`, `userId` | Recognise groceries |
-| `POST /api/ai/recipe-links` | JSON: `url`, `servingsMade` (optional), `householdId`, `userId` | Deduction for a cooked recipe |
+| `POST /api/ai/recipe-links` | JSON: `url`, `servingsMade` (optional), `householdId`, `userId` (optional with a token) | Deduction for a cooked recipe |
 | `GET /api/ai/jobs/{id}` | | Job status and, when finished, the proposal |
 | `GET /api/ai/jobs?householdId=` | | The household's 20 most recent jobs |
 | `GET /api/ai/price-estimate?dish=&servings=&city=` | | Price of ordering the dish out |
@@ -96,7 +115,7 @@ curl localhost:8090/api/ai/jobs/1
 
 ## Core module API
 
-Until login exists, `userId` is a request parameter saying who is asking. Every call checks that user is a member of the household. Errors come back as `{"error": "..."}` with 400, 403, 404 or 409.
+`userId` says who is asking; with login on it comes from the token (see [Sign in](#sign-in)). Every call checks that user is a member of the household. Errors come back as `{"error": "..."}` with 400, 403, 404 or 409.
 
 | Method and path | Purpose |
 |---|---|
@@ -147,7 +166,7 @@ With Java 21 active, start the server and desktop in separate terminals at the r
 ./mvnw -f desktop/pom.xml javafx:run
 ```
 
-The desktop opens Demo Household 1 as Demo User 1. To switch, enter both IDs and click **Load household**. Set `PANTRYPILOT_SERVER` on the desktop to connect to a server other than `http://localhost:8090`. Run the desktop HTTP client test with `./mvnw -f desktop/pom.xml test`.
+Sign in at the top of the window (the demo user is `demo@pantrypilot.local`, password `demo1234`); the desktop then opens your first household. To switch, enter another household ID and click **Load household**. The **Notifications** tab shows the household feed. Set `PANTRYPILOT_SERVER` on the desktop to connect to a server other than `http://localhost:8090`. Run the desktop HTTP client test with `./mvnw -f desktop/pom.xml test`.
 
 **Try the shopping loop.** Add four shared tomatoes in the browser. In the desktop shopping tab, set tomato to a minimum of three in `COUNT`. Confirm a recipe that uses two tomatoes, then click **Load household**. The list shows one tomato to buy. Undo the deduction and reload to clear it. Personal lots only contribute to their owner's recipe availability.
 
@@ -163,27 +182,29 @@ Household routes below start at `/api/insights/households/{id}` and require the 
 | `GET /cook-now` | Starter recipes the member can cook with the stock they can use. An optional URL-encoded `url` checks a recipe link and returns missing ingredients. |
 | `PUT /calendar` | Opt in and obtain a private iCalendar path. Add `google=true` to enable direct Google Calendar sync for a configured member. |
 | `DELETE /calendar` | Revoke the feed immediately and queue removal of the direct Google reminder. |
+| `GET /notifications` | The 50 newest notices for this member, newest first (see below). |
 
-**How totals work.** Core's member-checked pantry exposes unit prices and visibility while lots are in stock. Insights retains those facts on committed HTTP inventory changes and dashboard reads. It joins them to the most recent 200 core transactions, excluding reversed changes from totals. The report flags a truncated time window, counts unpriced waste lines and meals, and omits their unknown dollar amounts. A depleted lot from before Insights first saw it can lack price and visibility information. The savings comparison uses the editable restaurant estimate and the original demo's fee multiplier of 1.38875. The single-dish calculator is at `GET /api/insights/money-saved?dish=Soup&servings=2&ingredientCost=4.50`.
+**Notifications.** Insights turns core's events into notices. `ItemExpiringSoon` gives "Milk expires today. Use it first." to the household, or to the owner only when the item is private. `DishCooked` gives "Pat cooked Pasta (2 servings, $4.80 of ingredients)." to the household. After `ItemConsumed` or `ItemDiscarded`, if the person can no longer see any of that ingredient, they alone get "You have run out of eggs." so a member's private items never show in anyone else's feed. A daily check that runs twice does not repeat a notice.
+
+**How totals work.** Core's member-checked pantry exposes unit prices and visibility while lots are in stock. Insights reads it through the shared `InventorySource` interface and retains those facts on committed inventory changes and dashboard reads. It joins them to the most recent 200 core transactions, excluding reversed changes from totals. The report flags a truncated time window, counts unpriced waste lines and meals, and omits their unknown dollar amounts. A depleted lot from before Insights first saw it can lack price and visibility information. The savings comparison uses the editable restaurant estimate and the original demo's fee multiplier of 1.38875. The single-dish calculator is at `GET /api/insights/money-saved?dish=Soup&servings=2&ingredientCost=4.50`.
 
 ### Grocery reminders
 
 In **Shopping list**, choose **Enable calendar feed** for a revocable iCalendar URL. Google Calendar's **Other calendars → From URL** option needs an address Google can reach. Anyone with the private feed URL can read that grocery reminder.
 
-**Sync to Google** writes a grocery-run event to the opted-in member's primary Google Calendar. For local development, enable the Google Calendar API for your OAuth client and obtain an offline refresh token with the member's consent for `https://www.googleapis.com/auth/calendar.events.owned`. On the server, set `PANTRYPILOT_GOOGLE_CLIENT_ID`, `PANTRYPILOT_GOOGLE_CLIENT_SECRET`, and `PANTRYPILOT_GOOGLE_REFRESH_TOKEN_<userId>` for each consenting member. Keep the values outside the repository. Configure persistent PostgreSQL for reminders that must survive restarts. The demo trusts caller-supplied user IDs, so use direct sync with a local test account. [Google OAuth offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) · [Calendar event permissions](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
+**Sync to Google** writes a grocery-run event to the opted-in member's primary Google Calendar. For local development, enable the Google Calendar API for your OAuth client and obtain an offline refresh token with the member's consent for `https://www.googleapis.com/auth/calendar.events.owned`. On the server, set `PANTRYPILOT_GOOGLE_CLIENT_ID`, `PANTRYPILOT_GOOGLE_CLIENT_SECRET`, and `PANTRYPILOT_GOOGLE_REFRESH_TOKEN_<userId>` for each consenting member. Keep the values outside the repository. Configure persistent PostgreSQL for reminders that must survive restarts. Use direct sync with a local test account. [Google OAuth offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) · [Calendar event permissions](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
 
 The first scheduled check runs one minute after startup and subsequent checks run every 15 minutes by default (`pantrypilot.insights.calendar-refresh`). A low-stock list creates one all-day grocery run. List changes update the existing event. Restocking, opting out or losing membership removes it on a scheduled check. Failed Google writes retry at the next check. You can test the feed and charts locally without Google credentials.
 
 ## Module integration
 
-The AI module uses `CatalogService.resolve` and `PendingChangeService.submit`, and provides `PriceEstimator` and `RecipeExtractor`. The core module provides `CatalogService`, `QuantityService`, `PendingChangeService` and `InventoryQuery`, and publishes the events in `shared.events`. `StubCatalog` now lives under `src/test` only, as a database-free catalog for the AI unit tests. In `ProposedLine`, `unitPrice` is the price of one unit: one item, one gram or one millilitre.
+The AI module uses `CatalogService.resolve` and `PendingChangeService.submit`, and provides `PriceEstimator` and `RecipeExtractor`. The core module provides `CatalogService`, `QuantityService`, `PendingChangeService`, `InventoryQuery`, `InventorySource` (lots and change history as one member may see them) and `HouseholdAccess` (membership checks), and publishes the events in `shared.events`. Insights used to read core's lots and history by calling core's REST API over local HTTP; it now goes through `InventorySource`, so Spring Modulith's boundary test covers that link too. Insights listens to every core event: `InventoryChanged` for lot prices, and the other four for notifications. `StubCatalog` now lives under `src/test` only, as a database-free catalog for the AI unit tests. In `ProposedLine`, `unitPrice` is the price of one unit: one item, one gram or one millilitre.
 
 ## Not done yet
 
 - Stretch goals: photos while cooking, finished-dish photo with correction memory, Instagram links.
 - Speech-to-text fallback (whisper.cpp) for videos without captions.
 - The Flutter screens for capture and link paste. The test page stands in for them.
-- Login. `householdId` and `userId` are plain request parameters; Spring Security with JWT is not added yet. The core module checks household membership on every call, but trusts the `userId` it is given.
 - The Flutter pantry and household screens. The test page stands in for them.
 - Photo storage (MinIO). Photos are processed in memory and not kept.
 - The labelled evaluation sets and accuracy scripts from the proposal.
@@ -192,9 +213,10 @@ Known limits of what is built:
 
 - Receipt scanning has only been tried on computer-drawn receipt images, not on phone photos of paper receipts. Sideways phone photos are not rotated, and HEIC images are not accepted.
 - Web price search has been tested against sample SearXNG answers only, never a running SearXNG.
-- The Insights integration tests ran on H2 and an isolated PostgreSQL 16 database. All seven Flyway migrations ran on both. Live Google Calendar delivery still needs a check with a consenting account.
+- The Insights integration tests ran on H2 and an isolated PostgreSQL 16 database. The first seven Flyway migrations ran on both; V8 (login and notifications) has run on H2 only. Live Google Calendar delivery still needs a check with a consenting account.
 - The catalog's weights, densities and shelf lives are approximate hand-entered values, not yet imported from USDA FoodData Central and FoodKeeper.
-- `submit` accepts a proposal for any household id; membership is checked when a user reads or decides it.
+- `PendingChangeService.submit` itself accepts a proposal for any household id. The AI endpoints check membership before they submit, and membership is checked again when a user reads or decides it.
+- There is no password reset or email verification yet, and users created through the old `POST /api/core/users` have no password and cannot sign in.
 - The models are called with `java.net.http.HttpClient` directly rather than through LangChain4j, and it has been run with `gemma4` rather than the Qwen2.5-VL and Llama 3.1 models named in the proposal.
 
 ## Libraries

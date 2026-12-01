@@ -52,11 +52,21 @@
 
   <section>
     <div class="card-head"><h2>Who is asking</h2><div class="pills" id="status"></div></div>
-    <div class="row">
-      <div><label for="household">Household id</label><input id="household" type="number" min="1" value="1"></div>
-      <div><label for="user">User id</label><input id="user" type="number" min="1" value="1"></div>
+    <div class="row" id="loginRow">
+      <div><label for="email">Email</label><input id="email" type="email" value="demo@pantrypilot.local" autocomplete="username"></div>
+      <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="demo1234 for the demo user"></div>
+      <div><label for="displayName">Name (only to register)</label><input id="displayName" type="text" placeholder="Your name"></div>
     </div>
-    <p class="muted">There is no login yet, so these ids say who is asking.</p>
+    <div class="row" style="margin-top:8px">
+      <button id="loginBtn">Sign in</button>
+      <button id="registerBtn">Register</button>
+      <button id="logoutBtn">Sign out</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div><label for="household">Household id</label><input id="household" type="number" min="1" value="1"></div>
+      <div><label for="user">User id (from your sign-in)</label><input id="user" type="number" readonly></div>
+    </div>
+    <p class="muted" id="whoami">Not signed in.</p>
   </section>
 
   <div class="grid">
@@ -136,8 +146,14 @@ function el(tag, text, cls) {
 }
 const who = () => ({ householdId: Number($('household').value), userId: Number($('user').value) });
 
+let token = null;
+try { token = sessionStorage.getItem('pantrypilotToken'); } catch (e) { /* storage blocked */ }
+
 async function api(path, options) {
+  options = Object.assign({}, options);
+  if (token) options.headers = Object.assign({}, options.headers, { Authorization: 'Bearer ' + token });
   const res = await fetch(path, options);
+  if (res.status === 401 && token) signedOut('Your sign-in has ended. Sign in again.');
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
@@ -406,11 +422,41 @@ $('refreshPantry').onclick = loadPantry;
 
 $('refreshPending').onclick = loadPending;
 $('household').onchange = () => { loadPending(); loadPantry(); };
-$('user').onchange = () => { loadPending(); loadPantry(); };
+
+function signedIn(user) {
+  $('user').value = user.id;
+  $('whoami').textContent = 'Signed in as ' + user.displayName + ' (' + user.email + ', user ' + user.id + ').';
+  loadPending();
+  loadPantry();
+}
+function signedOut(message) {
+  token = null;
+  try { sessionStorage.removeItem('pantrypilotToken'); } catch (e) { /* storage blocked */ }
+  $('user').value = '';
+  $('whoami').textContent = message || 'Not signed in.';
+}
+async function authenticate(path, body) {
+  try {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const answer = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((answer && answer.error) || ('HTTP ' + res.status));
+    token = answer.token;
+    try { sessionStorage.setItem('pantrypilotToken', token); } catch (e) { /* storage blocked */ }
+    $('password').value = '';
+    const homes = await api('/api/core/users/' + answer.user.id + '/households');
+    if (homes.length && !homes.some(h => h.id === Number($('household').value))) $('household').value = homes[0].id;
+    signedIn(answer.user);
+  } catch (e) {
+    $('whoami').textContent = 'Could not sign in: ' + e.message;
+  }
+}
+$('loginBtn').onclick = () => authenticate('/api/auth/login', { email: $('email').value, password: $('password').value });
+$('registerBtn').onclick = () => authenticate('/api/auth/register',
+    { displayName: $('displayName').value, email: $('email').value, password: $('password').value });
+$('logoutBtn').onclick = () => signedOut();
 
 loadStatus();
-loadPending();
-loadPantry();
+if (token) api('/api/auth/me').then(signedIn).catch(() => signedOut());
 </script>
 </body>
 </html>
