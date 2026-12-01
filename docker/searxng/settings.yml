@@ -1,0 +1,9 @@
+# SearXNG for the web price search. JSON output must be on; the limiter is off because only this server calls it.
+use_default_settings: true
+server:
+  secret_key: "change-me-local-only"
+  limiter: false
+search:
+  formats:
+    - html
+    - json

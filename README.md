@@ -19,23 +19,59 @@ One Spring Boot server (Java 21) split into three modules, one per team member. 
 
 The iPhone app (Flutter) lives in `mobile/`, and the JavaFX desktop client in `desktop/`. Both use the same REST server as the browser test page. The API description is served at `/swagger-ui.html` and exported to `docs/openapi.yaml`.
 
-## Run it
+## Set it up
 
-You need Java 21. Everything else is optional, and the status row on the test page shows what is available.
+### 1. Requirements
+
+**Minimum** (server, test page, desktop client, all server tests): a Mac, Windows or Linux machine with **Java 21 (JDK)** and **Git**. Nothing else: the database is built in and Maven comes with the repository.
+
+**Full setup** (everything in this README) adds:
+
+- **Docker Desktop** (any recent version) for PostgreSQL 16 and SearXNG. Docker must be running before `docker compose up -d`.
+- **Ollama** with `gemma4` for the AI features. Plan on 16 GB of RAM and about 10 GB of free disk for the model; photos take 30 to 60 seconds each on a laptop.
+- **Tesseract** for receipts and **yt-dlp** for YouTube links.
+- **Flutter 3.41** and **Xcode** (macOS only) for the iPhone app, with an iOS Simulator installed from Xcode → Settings → Components. A real iPhone also needs an Apple ID to sign the app.
+- **Python 3** for the evaluation scripts and the Google token helper.
+- A Google account and a Google Cloud project for live Google Calendar sync (see Grocery reminders).
 
 | Tool | Needed for | Install (macOS) |
 |---|---|---|
-| [Ollama](https://ollama.com) with a vision model | photos, receipt line parsing, price estimates, pages without recipe data | `ollama pull gemma4` |
-| Tesseract | receipt scanning | `brew install tesseract` |
-| yt-dlp | YouTube links | `brew install yt-dlp` |
+| Java 21 (JDK) | the server and desktop client (required) | `brew install openjdk@21` |
+| Git | getting the code (required) | `xcode-select --install` |
+| Docker Desktop | PostgreSQL and SearXNG (optional) | [docker.com](https://www.docker.com/products/docker-desktop/) |
+| [Ollama](https://ollama.com) with a vision model | photos, receipt line parsing, price estimates, pages without recipe data (optional) | `brew install ollama`, then `ollama pull gemma4` |
+| Tesseract | receipt scanning (optional) | `brew install tesseract` |
+| yt-dlp | YouTube links (optional) | `brew install yt-dlp` |
+| Flutter 3.41 and Xcode | the iPhone app (optional) | [flutter.dev](https://docs.flutter.dev/get-started/install/macos), Xcode from the App Store |
+| Python 3 | the evaluation scripts and the Google token helper (optional) | comes with the Xcode command line tools |
+
+Maven is not needed: the repository includes the Maven wrapper (`./mvnw`, or `.\mvnw.cmd` on Windows). Without the optional tools the server still runs; the status row on the test page shows what is available.
+
+### 2. Get the code and start the server
 
 ```bash
+git clone git@github.com:rohitshidid/pantrypilot.git
+cd pantrypilot
 ./mvnw spring-boot:run
 ```
 
-Then open <http://localhost:8090>. If Maven picks up a newer JDK and fails, point it at Java 21 first: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`.
+Open <http://localhost:8090> and sign in with `demo@pantrypilot.local` / `demo1234`. If Maven picks up a newer JDK and fails, point it at Java 21 first: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`. If port 8090 is taken, start with `PORT=8091 ./mvnw spring-boot:run`.
 
-Settings can be changed with environment variables:
+The default database is in-memory H2, so data is lost on restart.
+
+### 3. Optional services
+
+```bash
+ollama serve                 # in its own terminal, if Ollama is not already running
+docker compose up -d         # PostgreSQL on 5432 and SearXNG on 8888
+SEARXNG_URL=http://localhost:8888 ./mvnw spring-boot:run -Dspring-boot.run.profiles=postgres
+```
+
+`docker compose down` stops both (add `-v` to also delete the PostgreSQL data). To use only one of them, name it: `docker compose up -d postgres`.
+
+### 4. Settings
+
+Settings are environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -45,8 +81,30 @@ Settings can be changed with environment variables:
 | `PANTRYPILOT_TEXT_MODEL` | `gemma4` | Any Ollama text model |
 | `SEARXNG_URL` | empty | SearXNG instance for web price search; empty means ask the model |
 | `PANTRYPILOT_JWT_SECRET` | empty | Key that signs login tokens; empty means a random key, so everyone signs in again after a restart |
+| `PANTRYPILOT_DB_PASSWORD` | `pantrypilot` | PostgreSQL password for the `postgres` profile and docker compose |
+| `PANTRYPILOT_GOOGLE_CLIENT_ID`, `PANTRYPILOT_GOOGLE_CLIENT_SECRET`, `PANTRYPILOT_GOOGLE_REFRESH_TOKEN_<userId>` | empty | Google Calendar sync (see Grocery reminders) |
 
-The default database is in-memory H2, so data is lost on restart. For PostgreSQL: `docker compose up -d`, then `./mvnw spring-boot:run -Dspring-boot.run.profiles=postgres`.
+### 5. The clients
+
+| Client | Start it |
+|---|---|
+| Browser test page | <http://localhost:8090> |
+| API description | <http://localhost:8090/swagger-ui.html> |
+| JavaFX desktop | `./mvnw -f desktop/pom.xml javafx:run` |
+| iPhone app | `cd mobile && flutter pub get && flutter run` (see iPhone app below) |
+
+### 6. Run every test
+
+| What | Command | Needs |
+|---|---|---|
+| Server (225 tests) | `./mvnw test` | Java 21 |
+| Desktop client | `./mvnw -f desktop/pom.xml test` | Java 21 |
+| App static checks and widget tests | `cd mobile && flutter analyze && flutter test` | Flutter |
+| App end to end | `cd mobile && flutter test integration_test -d macos` | a running server |
+| Recipe-link evaluation | `python3 eval/run_recipe_links.py` | a server started with `--pantrypilot.auth.enabled=false` |
+| Price evaluation | `python3 eval/run_prices.py` | the same, and prices filled into `eval/menu-prices.csv` |
+
+The coverage report is written to `target/site/jacoco/index.html` after `./mvnw test`.
 
 ## Sign in
 
@@ -82,11 +140,6 @@ The simulator reaches the Mac's server at `http://localhost:8090` (change it und
 Tests: `flutter test` runs the widget tests against a fake server. `flutter test integration_test -d macos` drives the whole app (register, create a household, add and use food, check the pantry, history, forecast and undo) against a running server.
 
 ## Test it
-
-```bash
-./mvnw test
-./mvnw -f desktop/pom.xml test
-```
 
 GitHub Actions runs both, plus `flutter analyze` and the app's widget tests, on every push to `main` and every pull request (`.github/workflows/ci.yml`). Each server test run also writes a JaCoCo coverage report to `target/site/jacoco/index.html`. Login is switched off in most tests (`src/test/resources/config/application.yml`) so they can say who is asking with `userId`; `AuthApiTest` switches it on and tests login itself.
 
