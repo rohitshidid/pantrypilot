@@ -157,4 +157,24 @@ void main() {
     expect(find.text('ABCD1234'), findsOneWidget);
     expect(find.text('Members of Flat 4B'), findsOneWidget);
   });
+
+  testWidgets('a forgotten password is reset with the emailed code', (tester) async {
+    final server = await start(tester);
+    server.routes['POST /api/auth/password-reset'] = http.Response('', 202);
+    server.routes['POST /api/auth/password-reset/confirm'] = http.Response('', 200);
+    await tester.tap(find.text('Forgot password?'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'sam@example.org');
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Code'), 'ABCDE23456');
+    await tester.enterText(find.widgetWithText(TextField, 'New password (8 or more characters)'), 'fresh password');
+    await tester.tap(find.text('Set password'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(server.last('POST', '/api/auth/password-reset').body), {'email': 'sam@example.org'});
+    expect(jsonDecode(server.last('POST', '/api/auth/password-reset/confirm').body),
+        {'code': 'ABCDE23456', 'password': 'fresh password'});
+    expect(find.text('Password changed. Sign in with the new one.'), findsOneWidget);
+  });
 }

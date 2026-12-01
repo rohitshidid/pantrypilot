@@ -27,6 +27,57 @@ class _SignInScreenState extends State<SignInScreen> {
     if (mounted) setState(() => busy = false);
   }
 
+  Future<void> forgot() async {
+    final api = widget.session.api..baseUrl = server.text.trim();
+    final mail = TextEditingController(text: email.text);
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset your password'),
+        content: TextField(
+            controller: mail,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send code')),
+        ],
+      ),
+    );
+    if (sent != true || !mounted) return;
+    if (!await attempt(context, () async => api.post('/api/auth/password-reset', {'email': mail.text.trim()}))) return;
+    if (!mounted) return;
+    final code = TextEditingController();
+    final fresh = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Enter the code'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('If that email has an account, a code is on its way. It works for 30 minutes.'),
+          TextField(controller: code, decoration: const InputDecoration(labelText: 'Code')),
+          TextField(
+              controller: fresh,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'New password (8 or more characters)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Set password')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final changed = await attempt(
+        context,
+        () async => api.post('/api/auth/password-reset/confirm', {'code': code.text.trim(), 'password': fresh.text}),
+        done: 'Password changed. Sign in with the new one.');
+    if (changed) {
+      email.text = mail.text.trim();
+      password.clear();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
@@ -68,6 +119,7 @@ class _SignInScreenState extends State<SignInScreen> {
                       onPressed: () => setState(() => register = !register),
                       child: Text(register ? 'I already have an account' : 'Create an account'),
                     ),
+                    if (!register) TextButton(onPressed: forgot, child: const Text('Forgot password?')),
                     const SizedBox(height: 16),
                     ExpansionTile(
                       title: const Text('Server'),
