@@ -11,4 +11,9 @@ public interface CatalogService {
      * @return empty when nothing in the catalog is close enough
      */
     Optional<CatalogMatch> resolve(String name);
+
+    /** The catalog name of an ingredient, empty when the id is unknown. */
+    default Optional<String> nameOf(long ingredientId) {
+        return Optional.empty();
+    }
 }

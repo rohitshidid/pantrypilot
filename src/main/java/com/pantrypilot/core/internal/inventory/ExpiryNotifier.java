@@ -40,16 +40,18 @@ public class ExpiryNotifier {
         publishDue(LocalDate.now());
     }
 
-    /** @return how many events were published: one per household, ingredient and date */
+    /** @return how many events were published: one per household, ingredient, date and owner (shared or private) */
     public int publishDue(LocalDate today) {
-        record Key(long householdId, long ingredientId, LocalDate expiresOn) {
+        record Key(long householdId, long ingredientId, LocalDate expiresOn, Long privateOwnerId) {
         }
         Set<Key> due = new LinkedHashSet<>();
         for (Lot lot : lots.expiringOn(List.of(today, today.plusDays(WARNING_DAYS)))) {
-            due.add(new Key(lot.getHouseholdId(), lot.getIngredientId(), lot.getExpiresOn()));
+            due.add(new Key(lot.getHouseholdId(), lot.getIngredientId(), lot.getExpiresOn(),
+                    lot.getPrivateOwnerId()));
         }
         Instant now = Instant.now();
-        due.forEach(k -> publisher.publishEvent(new ItemExpiringSoon(k.householdId(), k.ingredientId(), k.expiresOn(), now)));
+        due.forEach(k -> publisher.publishEvent(new ItemExpiringSoon(k.householdId(), k.ingredientId(), k.expiresOn(),
+                k.privateOwnerId(), now)));
         return due.size();
     }
 }
