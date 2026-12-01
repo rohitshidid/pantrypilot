@@ -1,0 +1,2164 @@
+openapi: 3.0.1
+info:
+  title: PantryPilot API
+  description: "Households, pantry, AI proposals and insights. Sign in with POST /api/auth/login\
+    \ and send the token as a Bearer header. The userId parameter may be left out;\
+    \ it is taken from the token."
+  version: 0.1.0
+servers:
+- url: http://localhost:8080
+security:
+- bearer: []
+paths:
+  /api/insights/households/{household}/thresholds:
+    put:
+      tags:
+      - shopping-controller
+      operationId: set
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Threshold"
+        required: true
+      responses:
+        "200":
+          description: OK
+    delete:
+      tags:
+      - shopping-controller
+      operationId: remove
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: ingredient
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+  /api/insights/households/{household}/calendar:
+    put:
+      tags:
+      - calendar-controller
+      operationId: subscribe
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: google
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+    delete:
+      tags:
+      - calendar-controller
+      operationId: unsubscribe
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+  /api/core/pending/{id}/lines:
+    put:
+      tags:
+      - pending-controller
+      operationId: edit
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EditBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PendingView"
+  /api/core/households/{householdId}/members/{memberId}:
+    put:
+      tags:
+      - household-controller
+      operationId: changeRole
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: memberId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleChange"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MemberView"
+    delete:
+      tags:
+      - household-controller
+      operationId: remove_1
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: memberId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: No Content
+  /api/ai/price-estimate:
+    get:
+      tags:
+      - ai-controller
+      operationId: priceEstimate
+      parameters:
+      - name: dish
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: servings
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: city
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PriceEstimate"
+    put:
+      tags:
+      - ai-controller
+      operationId: editPrice
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PriceEditRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PriceEstimate"
+  /api/core/users:
+    post:
+      tags:
+      - household-controller
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewUser"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserView"
+  /api/core/pending/{id}/reject:
+    post:
+      tags:
+      - pending-controller
+      operationId: reject
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PendingView"
+  /api/core/pending/{id}/confirm:
+    post:
+      tags:
+      - pending-controller
+      operationId: confirm
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: strict
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ConfirmResult"
+  /api/core/households:
+    post:
+      tags:
+      - household-controller
+      operationId: create
+      parameters:
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewHousehold"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/HouseholdView"
+  /api/core/households/{householdId}/stock-in:
+    post:
+      tags:
+      - inventory-controller
+      operationId: stockIn
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockInBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+  /api/core/households/{householdId}/lots/{lotId}/discard:
+    post:
+      tags:
+      - inventory-controller
+      operationId: discard
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: lotId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscardBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+  /api/core/households/{householdId}/leftovers:
+    post:
+      tags:
+      - inventory-controller
+      operationId: leftover
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeftoverBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+  /api/core/households/{householdId}/invite-code:
+    post:
+      tags:
+      - household-controller
+      operationId: newInviteCode
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/HouseholdView"
+  /api/core/households/{householdId}/consume:
+    post:
+      tags:
+      - inventory-controller
+      operationId: consume
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsumeBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+  /api/core/households/{householdId}/changes/{txnId}/undo:
+    post:
+      tags:
+      - inventory-controller
+      operationId: undo
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: txnId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+  /api/core/households/join:
+    post:
+      tags:
+      - household-controller
+      operationId: join
+      parameters:
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Join"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/HouseholdView"
+  /api/core/catalog:
+    get:
+      tags:
+      - catalog-controller
+      operationId: search
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/IngredientView"
+    post:
+      tags:
+      - catalog-controller
+      operationId: add
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewIngredient"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IngredientView"
+  /api/auth/register:
+    post:
+      tags:
+      - auth-controller
+      operationId: register_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Register"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SignedIn"
+  /api/auth/login:
+    post:
+      tags:
+      - auth-controller
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SignedIn"
+  /api/ai/recipe-links:
+    post:
+      tags:
+      - ai-controller
+      operationId: recipeLink
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipeLinkRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/JobView"
+  /api/ai/receipts:
+    post:
+      tags:
+      - ai-controller
+      operationId: scanReceipt
+      parameters:
+      - name: householdId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              required:
+              - image
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/JobView"
+  /api/ai/photos:
+    post:
+      tags:
+      - ai-controller
+      operationId: recognisePhotos
+      parameters:
+      - name: householdId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              required:
+              - images
+              type: object
+              properties:
+                images:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/JobView"
+  /api/insights/money-saved:
+    get:
+      tags:
+      - analytics-controller
+      operationId: estimate
+      parameters:
+      - name: dish
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: servings
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: city
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: ingredientCost
+        in: query
+        required: true
+        schema:
+          type: number
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Quote"
+  /api/stub/insights/money-saved:
+    get:
+      tags:
+      - analytics-controller
+      operationId: estimate_1
+      parameters:
+      - name: dish
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: servings
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: city
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: ingredientCost
+        in: query
+        required: true
+        schema:
+          type: number
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Quote"
+  /api/insights/households/{household}/shopping-list:
+    get:
+      tags:
+      - shopping-controller
+      operationId: shopping
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Item"
+  /api/insights/households/{household}/predictions:
+    get:
+      tags:
+      - shopping-controller
+      operationId: predictions
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Forecast"
+  /api/insights/households/{household}/notifications:
+    get:
+      tags:
+      - controller
+      operationId: feed
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Notice"
+  /api/insights/households/{household}/history:
+    get:
+      tags:
+      - analytics-controller
+      operationId: history
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HistoryRow"
+  /api/insights/households/{household}/cook-now:
+    get:
+      tags:
+      - cook-now
+      operationId: suggestions
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: url
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Suggestion"
+  /api/insights/households/{household}/analytics:
+    get:
+      tags:
+      - analytics-controller
+      operationId: report
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 7
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Report"
+  /api/insights/calendar/{token}.ics:
+    get:
+      tags:
+      - calendar-controller
+      operationId: feed_1
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            text/calendar;charset=UTF-8:
+              schema:
+                type: string
+  /api/core/users/{userId}/households:
+    get:
+      tags:
+      - household-controller
+      operationId: householdsOf
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HouseholdView"
+  /api/core/pending:
+    get:
+      tags:
+      - pending-controller
+      operationId: list
+      parameters:
+      - name: householdId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PendingView"
+  /api/core/pending/{id}:
+    get:
+      tags:
+      - pending-controller
+      operationId: one
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PendingView"
+  /api/core/households/{householdId}/stock:
+    get:
+      tags:
+      - inventory-controller
+      operationId: stock
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockItem"
+  /api/core/households/{householdId}/pantry:
+    get:
+      tags:
+      - inventory-controller
+      operationId: pantry
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LotView"
+  /api/core/households/{householdId}/members:
+    get:
+      tags:
+      - household-controller
+      operationId: members
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MemberView"
+  /api/core/households/{householdId}/history:
+    get:
+      tags:
+      - inventory-controller
+      operationId: history_1
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TxnView"
+  /api/core/households/{householdId}/expiring:
+    get:
+      tags:
+      - inventory-controller
+      operationId: expiring
+      parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 3
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LotView"
+  /api/core/catalog/resolve:
+    get:
+      tags:
+      - catalog-controller
+      operationId: resolve
+      parameters:
+      - name: name
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CatalogMatch"
+  /api/core/catalog/convert:
+    get:
+      tags:
+      - catalog-controller
+      operationId: convert
+      parameters:
+      - name: ingredientId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: quantity
+        in: query
+        required: true
+        schema:
+          type: number
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /api/auth/me:
+    get:
+      tags:
+      - auth-controller
+      operationId: me
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserView"
+  /api/ai/status:
+    get:
+      tags:
+      - ai-controller
+      operationId: status
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /api/ai/jobs:
+    get:
+      tags:
+      - ai-controller
+      operationId: recentJobs
+      parameters:
+      - name: householdId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/JobView"
+  /api/ai/jobs/{id}:
+    get:
+      tags:
+      - ai-controller
+      operationId: job
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/JobView"
+components:
+  schemas:
+    Threshold:
+      type: object
+      properties:
+        ingredient:
+          type: string
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        minimum:
+          type: number
+    EditBody:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineBody"
+    LineBody:
+      type: object
+      properties:
+        rawText:
+          type: string
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        quantity:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        unitPrice:
+          type: number
+    PendingView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        state:
+          type: string
+          enum:
+          - PENDING
+          - CONFIRMED
+          - REJECTED
+        submittedAt:
+          type: string
+          format: date-time
+        change:
+          $ref: "#/components/schemas/ProposedChange"
+        lineNames:
+          type: array
+          items:
+            type: string
+        decidedBy:
+          type: integer
+          format: int64
+        decidedAt:
+          type: string
+          format: date-time
+        txnId:
+          type: integer
+          format: int64
+    ProposedChange:
+      type: object
+      properties:
+        householdId:
+          type: integer
+          format: int64
+        createdBy:
+          type: integer
+          format: int64
+        source:
+          type: string
+          enum:
+          - PHOTO
+          - RECEIPT
+          - LINK
+          - COOK_PHOTO
+          - DISH
+        direction:
+          type: string
+          enum:
+          - IN
+          - OUT
+        dishName:
+          type: string
+        servings:
+          type: integer
+          format: int32
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProposedLine"
+    ProposedLine:
+      type: object
+      properties:
+        rawText:
+          type: string
+        ingredientId:
+          type: integer
+          format: int64
+        quantity:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        unitPrice:
+          type: number
+        confidence:
+          type: number
+          format: double
+    RoleChange:
+      type: object
+      properties:
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - MEMBER
+    MemberView:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        displayName:
+          type: string
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - MEMBER
+    PriceEditRequest:
+      required:
+      - dish
+      - pricePerServing
+      type: object
+      properties:
+        dish:
+          type: string
+        city:
+          type: string
+        pricePerServing:
+          type: number
+    PriceEstimate:
+      type: object
+      properties:
+        dish:
+          type: string
+        city:
+          type: string
+        servings:
+          type: integer
+          format: int32
+        pricePerServing:
+          type: number
+        total:
+          type: number
+        currency:
+          type: string
+        basis:
+          type: string
+          enum:
+          - WEB_SEARCH
+          - MODEL
+          - USER_EDIT
+        sampleCount:
+          type: integer
+          format: int32
+        estimated:
+          type: boolean
+    NewUser:
+      type: object
+      properties:
+        displayName:
+          type: string
+        email:
+          type: string
+    UserView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        displayName:
+          type: string
+        email:
+          type: string
+    ConfirmResult:
+      type: object
+      properties:
+        pending:
+          $ref: "#/components/schemas/PendingView"
+        txnId:
+          type: integer
+          format: int64
+        cost:
+          type: number
+        shortfalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/Shortfall"
+    Shortfall:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        missing:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+    NewHousehold:
+      type: object
+      properties:
+        name:
+          type: string
+    HouseholdView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - MEMBER
+        inviteCode:
+          type: string
+    InLineBody:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        quantity:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        unitPrice:
+          type: number
+        location:
+          type: string
+          enum:
+          - PANTRY
+          - FRIDGE
+          - FREEZER
+        expiresOn:
+          type: string
+          format: date
+        personal:
+          type: boolean
+    StockInBody:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/InLineBody"
+    ChangeResult:
+      type: object
+      properties:
+        txnId:
+          type: integer
+          format: int64
+        cost:
+          type: number
+        shortfalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/Shortfall"
+    DiscardBody:
+      type: object
+      properties:
+        quantity:
+          type: number
+        reason:
+          type: string
+    LeftoverBody:
+      type: object
+      properties:
+        name:
+          type: string
+        servings:
+          type: number
+        location:
+          type: string
+          enum:
+          - PANTRY
+          - FRIDGE
+          - FREEZER
+        expiresOn:
+          type: string
+          format: date
+        personal:
+          type: boolean
+    ConsumeBody:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutLineBody"
+        strict:
+          type: boolean
+        dishName:
+          type: string
+        servings:
+          type: integer
+          format: int32
+    OutLineBody:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        quantity:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+    Join:
+      type: object
+      properties:
+        inviteCode:
+          type: string
+    NewIngredient:
+      type: object
+      properties:
+        name:
+          type: string
+        aliases:
+          type: array
+          items:
+            type: string
+        gramsEach:
+          type: number
+        gramsPerMl:
+          type: number
+        defaultLocation:
+          type: string
+          enum:
+          - PANTRY
+          - FRIDGE
+          - FREEZER
+        shelfDaysPantry:
+          type: integer
+          format: int32
+        shelfDaysFridge:
+          type: integer
+          format: int32
+        shelfDaysFreezer:
+          type: integer
+          format: int32
+    IngredientView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        gramsEach:
+          type: number
+        gramsPerMl:
+          type: number
+        defaultLocation:
+          type: string
+          enum:
+          - PANTRY
+          - FRIDGE
+          - FREEZER
+        aliases:
+          type: array
+          items:
+            type: string
+    Register:
+      type: object
+      properties:
+        displayName:
+          type: string
+        email:
+          type: string
+        password:
+          type: string
+    SignedIn:
+      type: object
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/UserView"
+    Login:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    RecipeLinkRequest:
+      required:
+      - householdId
+      - url
+      type: object
+      properties:
+        url:
+          maxLength: 2000
+          minLength: 0
+          type: string
+        servingsMade:
+          maximum: 100
+          minimum: 1
+          type: integer
+          format: int32
+        householdId:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+    JobView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          type: string
+        status:
+          type: string
+        householdId:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        input:
+          type: string
+        pendingChangeId:
+          type: integer
+          format: int64
+        error:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        result:
+          type: string
+    Quote:
+      type: object
+      properties:
+        estimate:
+          $ref: "#/components/schemas/PriceEstimate"
+        orderingOutWithFeesTaxAndTip:
+          type: number
+        ingredientCost:
+          type: number
+        saved:
+          type: number
+    Item:
+      type: object
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        minimum:
+          type: number
+        available:
+          type: number
+        needed:
+          type: number
+        reason:
+          type: string
+          enum:
+          - BELOW_MINIMUM
+          - PREDICTED_RUN_OUT
+        runsOutOn:
+          type: string
+          format: date
+    Forecast:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        available:
+          type: number
+        dailyRate:
+          type: number
+        daysLeft:
+          type: number
+        runsOutOn:
+          type: string
+          format: date
+    Notice:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
+          type: string
+        message:
+          type: string
+        at:
+          type: string
+          format: date-time
+    Entry:
+      type: object
+      properties:
+        lotId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        type:
+          type: string
+        delta:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+    HistoryRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
+          type: string
+        at:
+          type: string
+          format: date-time
+        undoneByTxnId:
+          type: integer
+          format: int64
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/Entry"
+    Suggestion:
+      type: object
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        servings:
+          type: integer
+          format: int32
+        missing:
+          type: array
+          items:
+            type: string
+    Meal:
+      type: object
+      properties:
+        dish:
+          type: string
+        servings:
+          type: integer
+          format: int32
+        ingredientCost:
+          type: number
+        quote:
+          $ref: "#/components/schemas/Quote"
+    Report:
+      type: object
+      properties:
+        days:
+          type: integer
+          format: int32
+        historyLimited:
+          type: boolean
+        usage:
+          type: array
+          items:
+            $ref: "#/components/schemas/Usage"
+        waste:
+          type: array
+          items:
+            $ref: "#/components/schemas/Waste"
+        meals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Meal"
+        savings:
+          type: number
+        wasteCost:
+          type: number
+        unpricedWasteLines:
+          type: integer
+          format: int32
+        unpricedMeals:
+          type: integer
+          format: int32
+    Usage:
+      type: object
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        quantity:
+          type: number
+        dailyAverage:
+          type: number
+    Waste:
+      type: object
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        quantity:
+          type: number
+    StockItem:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        count:
+          type: number
+        grams:
+          type: number
+        millilitres:
+          type: number
+        expiresOn:
+          type: string
+          format: date
+    LotView:
+      type: object
+      properties:
+        lotId:
+          type: integer
+          format: int64
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+          - INGREDIENT
+          - LEFTOVER
+        quantity:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        unitPrice:
+          type: number
+        location:
+          type: string
+          enum:
+          - PANTRY
+          - FRIDGE
+          - FREEZER
+        expiresOn:
+          type: string
+          format: date
+        daysLeft:
+          type: integer
+          format: int64
+        personal:
+          type: boolean
+    EntryView:
+      type: object
+      properties:
+        lotId:
+          type: integer
+          format: int64
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - STOCK_IN
+          - CONSUME
+          - DISCARD
+          - UNDO
+        delta:
+          type: number
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+    TxnView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
+          type: string
+          enum:
+          - MANUAL_IN
+          - MANUAL_OUT
+          - CONFIRM_IN
+          - CONFIRM_OUT
+          - DISCARD
+          - LEFTOVER
+          - UNDO
+        userId:
+          type: integer
+          format: int64
+        userName:
+          type: string
+        dishName:
+          type: string
+        servings:
+          type: integer
+          format: int32
+        note:
+          type: string
+        at:
+          type: string
+          format: date-time
+        reversesTxnId:
+          type: integer
+          format: int64
+        undoneByTxnId:
+          type: integer
+          format: int64
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryView"
+    CatalogMatch:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        canonicalName:
+          type: string
+        confidence:
+          type: number
+          format: double
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

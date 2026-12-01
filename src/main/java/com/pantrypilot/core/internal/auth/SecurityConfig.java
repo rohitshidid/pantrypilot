@@ -43,6 +43,8 @@ class SecurityConfig {
                         // Calendar apps cannot sign in; the feed URL carries its own secret token.
                         .requestMatchers(HttpMethod.GET, "/api/insights/calendar/*.ics").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
+                                "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(j -> j.decoder(tokens.decoder()))
