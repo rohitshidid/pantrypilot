@@ -1,0 +1,31 @@
+id,type,url,expected
+W01,web,https://www.recipetineats.com/coconut-chicken-curry-quick-easy/,chicken thigh;onion;garlic;ginger;cumin;turmeric;tomato paste;chicken broth;chickpeas;salt;yogurt;cilantro;rice
+W02,web,https://www.simplyrecipes.com/recipes/perfect_guacamole/,avocado;salt;lime;onion;cilantro;black pepper;tomato
+W03,web,https://www.bbcgoodfood.com/recipes/easy-pancakes,flour;egg;milk;vegetable oil;lemon;sugar
+W04,web,https://www.indianhealthyrecipes.com/chana-masala/,chickpeas;vegetable oil;onion;ginger;garlic;tomato;salt;turmeric;chili powder;garam masala;cumin;cilantro
+W05,web,https://www.bbcgoodfood.com/recipes/mushroom-risotto,mushroom;olive oil;onion;garlic;rice;butter;parsley;cheese
+W06,web,https://www.indianhealthyrecipes.com/palak-paneer-recipe-easy-paneer-recipes-step-by-step-pics/,paneer;spinach;vegetable oil;onion;tomato;ginger;garlic;salt;garam masala;cream;cumin
+W07,web,https://www.simplyrecipes.com/recipes/banana_bread/,banana;butter;salt;sugar;egg;flour
+W08,web,https://minimalistbaker.com/tofu-that-tastes-good-stir-fry/,tofu;beans;carrot;soy sauce;ginger;sugar;rice
+W09,web,https://japan.recipetineats.com/teriyaki-salmon/,salmon;vegetable oil;soy sauce;beans;tomato
+W10,web,https://www.loveandlemons.com/overnight-oats-recipe/,oats;salt;yogurt;apple;peanut butter;strawberry;banana
+W11,web,https://www.loveandlemons.com/quinoa-salad-recipe/,quinoa;tomato;cucumber;basil;cheese;onion;salt;black pepper;chickpeas;garlic
+W12,web,https://www.recipetineats.com/egg-fried-rice/,vegetable oil;onion;garlic;bacon;rice;egg;green onion;soy sauce
+W13,web,https://www.simplyrecipes.com/easy-chicken-noodle-soup-recipe-5102214,noodles;butter;olive oil;onion;carrot;garlic;salt;black pepper;chicken broth;parsley;egg
+W14,web,https://minimalistbaker.com/warming-1-pot-chickpea-curry/,onion;bell pepper;garlic;ginger;cumin;tomato;tomato paste;chickpeas;salt;vinegar;sugar;spinach;rice;cilantro
+W15,web,https://www.loveandlemons.com/zucchini-fritters/,zucchini;egg;green onion;garlic;lemon;salt;flour;black pepper
+W16,web,https://www.indianhealthyrecipes.com/dal-tadka/,lentils;vegetable oil;cumin;garlic;ginger;onion;tomato;turmeric;chili powder;garam masala;salt;cilantro;lemon;ghee
+W17,web,https://www.bbcgoodfood.com/recipes/blueberry-muffin,butter;sugar;egg;yogurt;milk;flour;baking powder;blueberry
+W18,web,https://www.indianhealthyrecipes.com/aloo-gobi-recipe/,potato;cauliflower;onion;tomato;ginger;garlic;cilantro;salt;vegetable oil;lemon;cumin;chili powder;turmeric;garam masala
+W19,web,https://www.bbcgoodfood.com/recipes/spinach-omelette,pasta;spinach;garlic;egg;onion;lemon;tomato;cheese;vegetable oil
+W20,web,https://www.recipetineats.com/garlic-prawns-shrimp/,shrimp;salt;black pepper;olive oil;garlic;butter;lemon;parsley;bread
+V01,video,https://www.youtube.com/watch?v=a03U45jFxOI,chicken breast;ginger;garlic;chili powder;salt;vegetable oil;tomato;onion;garam masala;sugar;butter;cream;vinegar
+V02,video,https://www.youtube.com/watch?v=UmTqq_o6FSI,pasta;garlic;parsley;olive oil;salt;black pepper
+V03,video,https://www.youtube.com/watch?v=_RLAr4Mslic,lentils;salt;turmeric;tomato;onion;ghee;ginger;garlic;cilantro;chili powder;cumin
+V04,video,https://www.youtube.com/watch?v=ZTgVFe4_H-s,vegetable oil;garlic;green onion;beans;carrot;bell pepper;cabbage;soy sauce;rice;black pepper;salt
+V05,video,https://www.youtube.com/watch?v=5dybdeTylz0,salt;soy sauce;broccoli;carrot;bell pepper;garlic;ginger;chicken broth;honey;vegetable oil;black pepper
+V06,video,https://www.youtube.com/watch?v=tHVzFLtvbGQ,avocado;onion;lime;cilantro;tomato;salt;cumin
+V07,video,https://www.youtube.com/watch?v=k4Su_9NdraE,vegetable oil;potato;ginger;tomato;turmeric;chili powder;salt;sugar;cilantro
+V08,video,https://www.youtube.com/watch?v=KSZHRPhJmiQ,tomato;onion;ginger;garlic;cilantro;vegetable oil;salt;black pepper;sugar;butter;cream;basil
+V09,video,https://www.youtube.com/watch?v=bUounn_Bmy4,tomato;garlic;ginger;cilantro;chili powder;cumin;vegetable oil;butter;paneer;salt;onion;turmeric;sugar;garam masala;cream
+V10,video,https://www.youtube.com/watch?v=mdT3tFEug00,onion;carrot;garlic;olive oil;cumin;salt;black pepper;canned tomatoes;lentils;parsley;lemon
