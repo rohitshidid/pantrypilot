@@ -7,11 +7,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
  * On a database with no users, creates "Demo User" (id 1) and "Demo Household"
- * (id 1), so the test page's default household and user work straight away.
+ * (id 1), so the test page works straight away. The demo user signs in with
+ * {@code demo@pantrypilot.local} and the password {@link #DEMO_PASSWORD}.
  * Switch it off with {@code pantrypilot.core.seed-demo=false}.
  */
 @Component
@@ -20,10 +22,14 @@ class DemoData implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DemoData.class);
 
-    private final HouseholdService households;
+    static final String DEMO_PASSWORD = "demo1234";
 
-    DemoData(HouseholdService households) {
+    private final HouseholdService households;
+    private final PasswordEncoder passwords;
+
+    DemoData(HouseholdService households, PasswordEncoder passwords) {
         this.households = households;
+        this.passwords = passwords;
     }
 
     @Override
@@ -31,7 +37,8 @@ class DemoData implements ApplicationRunner {
         if (households.userCount() > 0) {
             return;
         }
-        UserView user = households.register("Demo User", "demo@pantrypilot.local");
+        UserView user = households.register("Demo User", "demo@pantrypilot.local",
+                passwords.encode(DEMO_PASSWORD));
         var household = households.createHousehold("Demo Household", user.id());
         log.info("Created demo user {} and demo household {} (invite code {})",
                 user.id(), household.id(), household.inviteCode());

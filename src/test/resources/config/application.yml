@@ -1,0 +1,6 @@
+# Loaded on top of src/main/resources/application.yml in tests only.
+# Existing API tests say who is asking with the userId parameter, so login is
+# off here; AuthApiTest switches it back on to test login itself.
+pantrypilot:
+  auth:
+    enabled: false

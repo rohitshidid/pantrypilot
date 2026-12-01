@@ -44,6 +44,11 @@ public class HouseholdService {
     }
 
     public UserView register(String displayName, String email) {
+        return register(displayName, email, null);
+    }
+
+    /** @param passwordHash a bcrypt hash, or null for a user who cannot sign in yet */
+    public UserView register(String displayName, String email, String passwordHash) {
         String name = required(displayName, "A name", 100);
         String mail = required(email, "An email", 200).toLowerCase(Locale.ROOT);
         if (!mail.matches("[^@\\s]+@[^@\\s]+")) {
@@ -52,8 +57,23 @@ public class HouseholdService {
         if (users.existsByEmail(mail)) {
             throw CoreException.conflict("That email is already registered");
         }
-        return view(users.save(new AppUser(name, mail)));
+        AppUser user = new AppUser(name, mail);
+        user.setPasswordHash(passwordHash);
+        return view(users.save(user));
     }
+
+    /** The user with this email and their password hash, for signing in. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<AppUser> findForLogin(String email) {
+        return email == null ? java.util.Optional.empty()
+                : users.findByEmail(email.trim().toLowerCase(Locale.ROOT));
+    }
+
+    @Transactional(readOnly = true)
+    public UserView user(long userId) {
+        return view(requireUser(userId));
+    }
+
 
     /** The creator becomes the household's first admin. */
     public HouseholdView createHousehold(String name, long userId) {

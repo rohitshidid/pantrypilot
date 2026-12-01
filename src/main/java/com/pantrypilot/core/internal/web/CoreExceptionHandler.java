@@ -37,6 +37,12 @@ public class CoreExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "The request is missing a field or has an invalid value");
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    ResponseEntity<Map<String, String>> status(org.springframework.web.server.ResponseStatusException e) {
+        String reason = e.getReason() == null ? "The request could not be done" : e.getReason();
+        return error(HttpStatus.valueOf(e.getStatusCode().value()), reason);
+    }
+
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     ResponseEntity<Map<String, String>> notJson(HttpMediaTypeNotSupportedException e) {
         return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Send the request body as JSON (Content-Type: application/json)");

@@ -54,3 +54,7 @@ pantrypilot:
       searxng-url: ${SEARXNG_URL:}   # blank: skip web search and ask the language model
       default-city: New York
       currency: USD
+  auth:
+    enabled: true                         # false trusts the userId parameter (only for tests)
+    jwt-secret: ${PANTRYPILOT_JWT_SECRET:} # blank: random key, so sign-ins end when the server restarts
+    token-lifetime: 12h

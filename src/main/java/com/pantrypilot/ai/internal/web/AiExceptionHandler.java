@@ -47,6 +47,12 @@ public class AiExceptionHandler {
         return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    ResponseEntity<Map<String, String>> status(org.springframework.web.server.ResponseStatusException e) {
+        String reason = e.getReason() == null ? "The request could not be done" : e.getReason();
+        return error(HttpStatus.valueOf(e.getStatusCode().value()), reason);
+    }
+
     private static ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(Map.of("error", message));
     }

@@ -7,7 +7,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** A person. Login is not built yet, so a user is only a name and an email. */
+/** A person. Signs in with email and password; only a bcrypt hash of the password is kept. */
 @Entity
 @Table(name = "core_user")
 public class AppUser {
@@ -18,6 +18,7 @@ public class AppUser {
     private String displayName;
     private String email;
     private Instant createdAt;
+    private String passwordHash;
 
     protected AppUser() {
     }
@@ -38,5 +39,13 @@ public class AppUser {
 
     public String getEmail() {
         return email;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 }
