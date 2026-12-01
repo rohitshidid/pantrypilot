@@ -2,7 +2,7 @@
 
 Fill in actual_price (one serving, before tax and tip), restaurant and source_url in menu-prices.csv
 from current menus, then run against a server (sign-in off):
-    python3 eval/run_prices.py [http://localhost:8080]
+    python3 eval/run_prices.py [http://localhost:8090]
 Rows without an actual price are estimated and listed but not scored. Writes results/prices.md.
 """
 import csv
@@ -13,7 +13,7 @@ import time
 import urllib.parse
 import urllib.request
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8090"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 

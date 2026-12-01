@@ -12,7 +12,7 @@ import 'session.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final session = Session(Api('http://localhost:8080'), await SharedPreferences.getInstance());
+  final session = Session(Api('http://localhost:8090'), await SharedPreferences.getInstance());
   runApp(PantryPilotApp(session: session));
 }
 

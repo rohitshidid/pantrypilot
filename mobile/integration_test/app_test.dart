@@ -8,8 +8,8 @@ import 'package:pantrypilot_app/session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// End to end against a running server with sign-in on:
-///   flutter test integration_test -d macos --dart-define=SERVER=http://localhost:8080
-const server = String.fromEnvironment('SERVER', defaultValue: 'http://localhost:8080');
+///   flutter test integration_test -d macos --dart-define=SERVER=http://localhost:8090
+const server = String.fromEnvironment('SERVER', defaultValue: 'http://localhost:8090');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

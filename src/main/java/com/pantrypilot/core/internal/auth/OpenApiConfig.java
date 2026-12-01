@@ -20,7 +20,7 @@ class OpenApiConfig {
                         .description("Households, pantry, AI proposals and insights. Sign in with POST /api/auth/login "
                                 + "and send the token as a Bearer header. The userId parameter may be left out; "
                                 + "it is taken from the token."))
-                .servers(List.of(new Server().url("http://localhost:8080")))
+                .servers(List.of(new Server().url("http://localhost:8090")))
                 .components(new Components().addSecuritySchemes("bearer",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList("bearer"));

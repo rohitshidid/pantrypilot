@@ -6,7 +6,7 @@ compares the ingredients it matched against the hand labels. Writes results/reci
 Run the server first (sign-in off keeps the script simple):
     java -jar target/pantrypilot-0.1.0-SNAPSHOT.jar --pantrypilot.auth.enabled=false
 then:
-    python3 eval/run_recipe_links.py [http://localhost:8080]
+    python3 eval/run_recipe_links.py [http://localhost:8090]
 """
 import csv
 import json
@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.request
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8090"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 

@@ -6,7 +6,7 @@ info:
     \ it is taken from the token."
   version: 0.1.0
 servers:
-- url: http://localhost:8080
+- url: http://localhost:8090
 security:
 - bearer: []
 paths:
