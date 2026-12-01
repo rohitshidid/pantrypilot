@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,11 @@ public class ReceiptService {
 
     private static final Logger log = LoggerFactory.getLogger(ReceiptService.class);
     private static final int MAX_OCR_CHARS_IN_RESULT = 4000;
+    // OCR reads the letter O of "8OZ" as a zero; no receipt unit is spelled "0Z", so it is safe to undo.
+    private static final Pattern ZERO_FOR_OUNCE = Pattern.compile("(?i)(\\d)\\s?0Z\\b");
+    // "BANANAS 6CT" or "EGGS 12PK": one line on the receipt, several items in the pack.
+    private static final Pattern PACK_SIZE = Pattern.compile("(?i)\\b(\\d{1,3})\\s?(?:ct|pk|pack|count)\\b");
+    private static final Pattern DOZEN = Pattern.compile("(?i)\\b(?:doz|dozen|dz)\\b");
 
     private final OcrEngine ocr;
     private final LlmReceiptParser llmParser;
@@ -64,7 +71,8 @@ public class ReceiptService {
     }
 
     /** Parses already-recognised receipt text. Separate from {@link #process} so it can be tested without OCR. */
-    public ProposalResult fromText(String ocrText, long householdId, long userId) {
+    public ProposalResult fromText(String rawOcrText, long householdId, long userId) {
+        String ocrText = ZERO_FOR_OUNCE.matcher(rawOcrText).replaceAll("$1OZ");
         List<String> warnings = new ArrayList<>();
         ParsedReceipt receipt;
         String parser = "model";
@@ -81,6 +89,7 @@ public class ReceiptService {
         for (ReceiptLine line : receipt.lines()) {
             Measured measured = UnitNormalizer.normalize(line.quantity(), line.unitWord())
                     .orElse(new Measured(line.quantity(), Unit.COUNT));
+            measured = withPackSize(line.rawText(), measured);
             if (measured.quantity().signum() <= 0) {
                 continue;
             }
@@ -107,6 +116,22 @@ public class ReceiptService {
                 : ocrText);
         return proposals.build(
                 householdId, userId, Source.RECEIPT, Direction.IN, null, null, detected, warnings, meta);
+    }
+
+    /**
+     * The model often reads "EGGS 12CT" as one item. When it reports a single item and the line
+     * names a pack size, the pack size is the real count, so the unit price is per egg, not per carton.
+     */
+    static Measured withPackSize(String rawText, Measured measured) {
+        if (measured.unit() != Unit.COUNT || measured.quantity().compareTo(BigDecimal.ONE) != 0 || rawText == null) {
+            return measured;
+        }
+        Matcher pack = PACK_SIZE.matcher(rawText);
+        if (pack.find()) {
+            int size = Integer.parseInt(pack.group(1));
+            return size > 1 ? new Measured(BigDecimal.valueOf(size), Unit.COUNT) : measured;
+        }
+        return DOZEN.matcher(rawText).find() ? new Measured(BigDecimal.valueOf(12), Unit.COUNT) : measured;
     }
 
     /** Price of one base unit, computed here rather than trusted from the model's arithmetic. */

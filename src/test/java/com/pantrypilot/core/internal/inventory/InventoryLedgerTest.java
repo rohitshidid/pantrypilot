@@ -255,6 +255,26 @@ class InventoryLedgerTest {
     }
 
     @Test
+    void theAuditLogKeepsAnotherMembersPrivateItemsPrivate() {
+        long roommate = kitchen.addMember(households, "Roommate");
+        long yogurt = id("yogurt");
+        inventory.stockIn(h, admin, List.of(in(yogurt, "200", Unit.G)));
+        inventory.stockIn(h, roommate,
+                List.of(new InLine(yogurt, new BigDecimal("500"), Unit.G, null, null, null, true)));
+        // one change that takes the shared 200 g and 450 g of the private lot
+        inventory.consume(h, roommate, List.of(out(yogurt, "650", Unit.G)), true, null, null);
+
+        List<TxnView> seenByAdmin = inventory.history(h, admin, 50);
+        assertThat(seenByAdmin).extracting(TxnView::kind).containsExactly(TxnKind.MANUAL_OUT, TxnKind.MANUAL_IN);
+        assertThat(seenByAdmin.get(0).entries()).singleElement()
+                .satisfies(e -> assertThat(e.delta()).isEqualByComparingTo("-200"));
+
+        List<TxnView> seenByOwner = inventory.history(h, roommate, 50);
+        assertThat(seenByOwner).hasSize(3);
+        assertThat(seenByOwner.get(0).entries()).hasSize(2);
+    }
+
+    @Test
     void peopleOutsideTheHouseholdCanDoNothing() {
         long stranger = Kitchen.newUser(households, "Stranger");
         inventory.stockIn(h, admin, List.of(in(id("apple"), "3", Unit.COUNT)));
@@ -391,7 +411,7 @@ class InventoryLedgerTest {
     }
 
     private long lotIdOf(ChangeResult change) {
-        return inventory.history(h, admin, 200).stream().filter(t -> t.id() == change.txnId())
-                .findFirst().orElseThrow().entries().get(0).lotId();
+        // straight from the ledger: the admin's history rightly hides another member's private lot
+        return ledger.findByTxnIdInOrderById(List.of(change.txnId())).get(0).getLotId();
     }
 }

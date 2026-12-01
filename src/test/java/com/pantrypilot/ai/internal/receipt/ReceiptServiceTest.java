@@ -88,6 +88,47 @@ class ReceiptServiceTest {
     }
 
     @Test
+    void packSizesBecomeItemCountsAndAMisreadOunceIsRepaired() {
+        ocrText = """
+                ORG BANANAS 6CT      2.94
+                LARGE EGGS 12CT      4.99
+                CAGE FREE EGGS DOZ   3.60
+                CHEDDAR CHEESE 80Z   4.29
+                """;
+        // What the model really answered in a smoke test: one carton of eggs, and 80 ounces of cheese.
+        llm.answer("""
+                {"store":null,"purchaseDate":null,"lines":[
+                  {"rawText":"ORG BANANAS 6CT","name":"organic bananas","quantity":1,"unit":"each","lineTotal":2.94,"confidence":0.9},
+                  {"rawText":"LARGE EGGS 12CT","name":"large eggs","quantity":1,"unit":"each","lineTotal":4.99,"confidence":0.9},
+                  {"rawText":"CAGE FREE EGGS DOZ","name":"eggs","quantity":1,"unit":"each","lineTotal":3.60,"confidence":0.9},
+                  {"rawText":"CHEDDAR CHEESE 8OZ","name":"cheddar cheese","quantity":8,"unit":"oz","lineTotal":4.29,"confidence":0.9}]}""");
+
+        ProposalResult result = service().process(TestImages.blankPng(), 1, 1);
+        List<ProposedLine> lines = result.proposal().lines();
+
+        assertThat(lines.get(0).quantity()).isEqualByComparingTo("6");
+        assertThat(lines.get(0).unitPrice()).isEqualByComparingTo("0.49");
+        assertThat(lines.get(1).quantity()).isEqualByComparingTo("12");
+        assertThat(lines.get(1).unitPrice()).isEqualByComparingTo("0.415833");
+        assertThat(lines.get(2).quantity()).isEqualByComparingTo("12");
+        assertThat(lines.get(3).unit()).isEqualTo(Unit.G);
+        assertThat(lines.get(3).quantity()).isEqualByComparingTo("226.796");
+        // The model was shown the repaired text, so its line is found there and keeps its confidence.
+        assertThat(lines.get(3).confidence()).isEqualTo(0.9);
+        assertThat(llm.requests().get(0).prompt()).contains("CHEDDAR CHEESE 8OZ").doesNotContain("80Z");
+    }
+
+    @Test
+    void aCountTheModelAlreadyReadIsNotMultipliedAgain() {
+        assertThat(ReceiptService.withPackSize("LARGE EGGS 12CT",
+                new com.pantrypilot.ai.internal.units.Measured(new java.math.BigDecimal("12"), Unit.COUNT)).quantity())
+                .isEqualByComparingTo("12");
+        assertThat(ReceiptService.withPackSize("ROMA TOMATOES 1LB",
+                new com.pantrypilot.ai.internal.units.Measured(java.math.BigDecimal.ONE, Unit.COUNT)).quantity())
+                .isEqualByComparingTo("1");
+    }
+
+    @Test
     void aLineTheModelCannotPointToInTheOcrTextLosesConfidence() {
         llm.answer("""
                 {"store":null,"purchaseDate":"last tuesday","lines":[

@@ -88,7 +88,7 @@ curl localhost:8090/api/ai/jobs/1
 ## How the AI module works
 
 - **Job pipeline** (`ai.internal.jobs`): a fixed thread pool with a bounded queue. A request records a job and returns; a worker thread does the work through a `CompletableFuture` with a timeout. Finishing a job locks its database row, so a worker and the timeout cannot both finish it and a late result is never submitted. When the queue is full the server answers 503.
-- **Receipts** (`ai.internal.receipt`, `ai.internal.ocr`): grayscale, enlarge, deskew, then Tesseract through Tess4J. The text model turns lines like `ORG BNS 2LB` into ingredients. Unit prices are computed in Java from the line total. If the model is down, a layout-based parser takes over with low confidence.
+- **Receipts** (`ai.internal.receipt`, `ai.internal.ocr`): grayscale, enlarge, deskew, then Tesseract through Tess4J. The text model turns lines like `ORG BNS 2LB` into ingredients. Unit prices are computed in Java from the line total. Pack sizes such as `6CT`, `12PK` or `DOZ` become item counts, so a carton of eggs is priced per egg, and the OCR misreading `8OZ` as `80Z` is repaired before parsing. If the model is down, a layout-based parser takes over with low confidence.
 - **Photos** (`ai.internal.photo`): each photo goes to the vision model on its own virtual thread, then the answers are merged. Within a photo, amounts of one ingredient are added. Across photos the largest wins, since photos of one haul overlap.
 - **Recipe links** (`ai.internal.recipe`): schema.org recipe data is read with Jsoup and parsed without any model. Pages without it go to the text model. YouTube links are read with yt-dlp: the description's ingredient list first, then the model over the description, then the captions.
 - **Prices** (`ai.internal.price`): the user's own price, else the cache, else the median of prices found through SearXNG, else the model's estimate.
@@ -133,7 +133,7 @@ Until login exists, `userId` is a request parameter saying who is asking. Every 
 - **Concurrency**: lots and proposals carry a `@Version` column. A member who writes from a stale read is refused instead of overwriting the other member's change; `ConflictRetry` then runs that whole transaction again on fresh data. A proposal confirmed by several people at once is applied once.
 - **Undo**: a compensating transaction. The original rows stay; a new transaction is appended with the opposite amounts and a pointer to the one it reverses. A unique constraint on that pointer means a change can be undone only once. Stock that has been partly used cannot be un-added until the use is undone.
 - **Deduction order**: soonest expiry first, across the lots the user may use. A recipe in grams can deduct from items stored by count, through the ingredient's average weight or density. `strict=false` uses what is there and reports the shortfall.
-- **Private items**: a lot marked `personal` is visible to and usable by its owner only, so another member's recipe never consumes it.
+- **Private items**: a lot marked `personal` is visible to and usable by its owner only, so another member's recipe never consumes it. Its entries are also left out of other members' history.
 - **Expiry and leftovers**: a lot without a date gets one from the ingredient's shelf life in the place it is stored. A leftover is a household-scoped item counted in servings, with 4 days in the fridge or 90 in the freezer. `ExpiryNotifier` publishes `ItemExpiringSoon` daily at 08:00 for lots expiring that day or in two days.
 - **Events**: `InventoryChanged`, `ItemConsumed`, `ItemDiscarded` and `DishCooked` are published only after the transaction has committed, so the insights module never sees a change that was rolled back.
 - **Catalog** (`core.internal.catalog`): 80 ingredients seeded by Flyway with aliases, average weights, densities and shelf lives, held in memory as an immutable snapshot. Matching tries the exact name or alias, the singular, the longest name inside the text, then one or two typos.
@@ -151,7 +151,7 @@ The desktop opens Demo Household 1 as Demo User 1. To switch, enter both IDs and
 
 **Try the shopping loop.** Add four shared tomatoes in the browser. In the desktop shopping tab, set tomato to a minimum of three in `COUNT`. Confirm a recipe that uses two tomatoes, then click **Load household**. The list shows one tomato to buy. Undo the deduction and reload to clear it. Personal lots only contribute to their owner's recipe availability.
 
-Household routes below start at `/api/insights/households/{id}` and require the current member's `userId`.
+Household routes below start at `/api/insights/households/{id}` and require the current member's `userId`. Errors come back as `{"error": "..."}`, the same shape as the core API, and the desktop shows that message.
 
 | Method and suffix | Purpose |
 |---|---|

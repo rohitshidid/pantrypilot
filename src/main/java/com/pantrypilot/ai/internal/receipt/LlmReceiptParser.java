@@ -38,7 +38,8 @@ public class LlmReceiptParser {
             (for example "ORG BNS 2LB" is "organic beans", "GV WHL MLK GAL" is "whole milk")
             - quantity and unit: how much was bought. Use the weight or volume when the line shows one \
             (unit "lb", "oz", "g", "kg", "ml", "l", "gal", "qt", "pt", "fl oz"). Otherwise use the number \
-            of items with unit "each"; that number is 1 unless the receipt shows another count.
+            of items with unit "each"; that number is 1 unless the receipt shows another count. \
+            A pack size is a count: "EGGS 12CT" is 12 each, "YOGURT 4PK" is 4 each.
             - lineTotal: the amount paid for that line in the receipt's currency, as a number
             - confidence: 0.0 to 1.0, how sure you are about the name and amount
             Leave out anything that is not food or drink: totals, subtotals, tax, discounts, coupons, \

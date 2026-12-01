@@ -36,7 +36,7 @@ class ShoppingLists {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide an ingredient, unit and positive minimum");
         }
         var ingredient = catalog.resolve(name).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown ingredient"));
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, "\"" + name + "\" is not in the catalog"));
         String update = "update insights_threshold set minimum = ?, unit = ? where household_id = ? and ingredient_id = ?";
         if (db.sql(update).params(minimum, unit.name(), household, ingredient.ingredientId()).update() == 0) {
             try {
@@ -75,7 +75,7 @@ class ShoppingLists {
     void remove(long household, long user, String name) {
         pantry.visible(household, user);
         var ingredient = catalog.resolve(name).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown ingredient"));
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, "\"" + name + "\" is not in the catalog"));
         db.sql("delete from insights_threshold where household_id=? and ingredient_id=?")
                 .params(household, ingredient.ingredientId()).update();
     }
