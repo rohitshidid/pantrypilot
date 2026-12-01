@@ -4,6 +4,7 @@ import com.pantrypilot.core.internal.CoreException;
 import com.pantrypilot.core.internal.household.AppUser;
 import com.pantrypilot.core.internal.household.HouseholdService;
 import com.pantrypilot.core.internal.household.HouseholdService.UserView;
+import com.pantrypilot.core.internal.auth.PasswordResets;
 import com.pantrypilot.core.internal.auth.TokenService;
 import com.pantrypilot.shared.Caller;
 import java.time.Instant;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Create an account, sign in, and ask who the token belongs to. */
+/** Create an account, sign in, reset a forgotten password, and ask who the token belongs to. */
 @RestController
 @RequestMapping("/api/auth")
 class AuthController {
@@ -33,14 +34,23 @@ class AuthController {
     record SignedIn(String token, Instant expiresAt, UserView user) {
     }
 
+    record ResetRequest(String email) {
+    }
+
+    record ResetConfirm(String code, String password) {
+    }
+
     private final HouseholdService households;
     private final PasswordEncoder passwords;
     private final TokenService tokens;
+    private final PasswordResets resets;
 
-    AuthController(HouseholdService households, PasswordEncoder passwords, TokenService tokens) {
+    AuthController(HouseholdService households, PasswordEncoder passwords, TokenService tokens,
+                   PasswordResets resets) {
         this.households = households;
         this.passwords = passwords;
         this.tokens = tokens;
+        this.resets = resets;
     }
 
     @PostMapping("/register")
@@ -62,6 +72,19 @@ class AuthController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password"));
         // Same answer for an unknown email and a wrong password, so emails cannot be probed.
         return signedIn(households.user(user.getId()));
+    }
+
+    /** Sends a one-time code to the email if it is registered. The answer is the same either way. */
+    @PostMapping("/password-reset")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void requestReset(@RequestBody ResetRequest body) {
+        resets.request(body.email());
+    }
+
+    /** Sets a new password with the code. The user then signs in with it. */
+    @PostMapping("/password-reset/confirm")
+    void confirmReset(@RequestBody ResetConfirm body) {
+        resets.confirm(body.code(), body.password());
     }
 
     @GetMapping("/me")

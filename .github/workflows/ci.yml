@@ -27,6 +27,13 @@ jobs:
       - name: Desktop client tests
         run: ./mvnw -B -ntp -f desktop/pom.xml test
 
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: target/site/jacoco
+
       - name: Keep test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -35,3 +42,24 @@ jobs:
           path: |
             target/surefire-reports
             desktop/target/surefire-reports
+
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.2'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Widget tests
+        run: flutter test

@@ -39,10 +39,13 @@ class SecurityConfig {
 
         http.authorizeHttpRequests(a -> a
                         .requestMatchers("/", "/index.html", "/favicon.ico", "/error").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
+                                "/api/auth/password-reset", "/api/auth/password-reset/confirm").permitAll()
                         // Calendar apps cannot sign in; the feed URL carries its own secret token.
                         .requestMatchers(HttpMethod.GET, "/api/insights/calendar/*.ics").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
+                                "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(j -> j.decoder(tokens.decoder()))

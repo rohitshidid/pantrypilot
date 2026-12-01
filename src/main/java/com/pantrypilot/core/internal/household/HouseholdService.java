@@ -69,6 +69,11 @@ public class HouseholdService {
                 : users.findByEmail(email.trim().toLowerCase(Locale.ROOT));
     }
 
+    /** Replaces the user's password hash, as the last step of a password reset. */
+    public void changePassword(long userId, String passwordHash) {
+        requireUser(userId).setPasswordHash(passwordHash);
+    }
+
     @Transactional(readOnly = true)
     public UserView user(long userId) {
         return view(requireUser(userId));

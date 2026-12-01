@@ -17,7 +17,7 @@ One Spring Boot server (Java 21) split into three modules, one per team member. 
 | `com.pantrypilot.core` | Prachiti | **Built**: catalog and unit conversion, households and roles, confirmation queue, transactional ledger with audit log and undo, private items, expiry and leftovers |
 | `com.pantrypilot.insights` | Vishvak | Shared shopping lists, usage and waste analytics, cooking savings, recipe availability and grocery reminders |
 
-The JavaFX desktop client lives in `desktop/` and uses the same REST server as the browser demo.
+The iPhone app (Flutter) lives in `mobile/`, and the JavaFX desktop client in `desktop/`. Both use the same REST server as the browser test page. The API description is served at `/swagger-ui.html` and exported to `docs/openapi.yaml`.
 
 ## Run it
 
@@ -50,7 +50,7 @@ The default database is in-memory H2, so data is lost on restart. For PostgreSQL
 
 ## Sign in
 
-Every API call except sign-up, sign-in, `/api/ai/status` and the private calendar feed needs a token. Get one, then send it as `Authorization: Bearer <token>`:
+Every API call except sign-up, sign-in, password reset, `/api/ai/status`, the API description and the private calendar feed needs a token. Get one, then send it as `Authorization: Bearer <token>`:
 
 ```bash
 curl -s -X POST localhost:8090/api/auth/register -H 'Content-Type: application/json' \
@@ -63,6 +63,24 @@ Both answer `{"token": "...", "expiresAt": "...", "user": {...}}`. Tokens are HS
 
 The endpoints below still show a `userId` parameter. With a token it is optional: the server fills it in from the token, and refuses with 403 if a different id is sent, in the query or in a JSON body. `GET /api/auth/me` returns the signed-in user. The AI endpoints also check that the signed-in user belongs to the household.
 
+**Forgotten password.** `POST /api/auth/password-reset` with `{"email": "..."}` answers 202 whether or not the email is registered. For a registered email it creates a one-time code that lasts 30 minutes. No mail server is set up, so the code is written to the server log (`Password reset code for ...`). `POST /api/auth/password-reset/confirm` with `{"code": "...", "password": "..."}` sets the new password. The code works once, and asking again replaces it. This is also how users created through the old `POST /api/core/users` can set a password.
+
+## iPhone app
+
+The Flutter app in `mobile/` has the five tabs from the proposal: **Home** (money saved and wasted, food to use soon, what to buy, what to cook, recent notices), **Pantry** (stock by location, throw away, history with Undo), **Add** (receipt scan, grocery photos, recipe links, typing food in or out, and the review queue where AI proposals are confirmed, edited or rejected), **List** (shopping list, run-out forecasts, minimums, calendar reminders) and **House** (create or join households, invite code, members and roles, sign out). It signs in with the same accounts, including Forgot password.
+
+You need Flutter 3.41 and Xcode. With the server running:
+
+```bash
+cd mobile
+flutter pub get
+flutter run            # pick the iPhone Simulator, or "macos" to try it on the Mac
+```
+
+The simulator reaches the Mac's server at `http://localhost:8090` (change it under **Server** on the sign-in screen). On a real iPhone, use the Mac's network address instead and sign the app in Xcode with your Apple ID (`open ios/Runner.xcworkspace`).
+
+Tests: `flutter test` runs the widget tests against a fake server. `flutter test integration_test -d macos` drives the whole app (register, create a household, add and use food, check the pantry, history, forecast and undo) against a running server.
+
 ## Test it
 
 ```bash
@@ -70,7 +88,9 @@ The endpoints below still show a `userId` parameter. With a token it is optional
 ./mvnw -f desktop/pom.xml test
 ```
 
-GitHub Actions runs both on every push to `main` and every pull request (`.github/workflows/ci.yml`). Login is switched off in most tests (`src/test/resources/config/application.yml`) so they can say who is asking with `userId`; `AuthApiTest` switches it on and tests login itself.
+GitHub Actions runs both, plus `flutter analyze` and the app's widget tests, on every push to `main` and every pull request (`.github/workflows/ci.yml`). Each server test run also writes a JaCoCo coverage report to `target/site/jacoco/index.html`. Login is switched off in most tests (`src/test/resources/config/application.yml`) so they can say who is asking with `userId`; `AuthApiTest` switches it on and tests login itself.
+
+Besides the example tests there are property tests (jqwik) for unit conversion, a replay test that undoes 20 random sequences of stock-ins, uses and discards and checks the pantry is restored, and concurrency tests where several members change the same stock at once. Line coverage on the last run: core 94.8%, insights 92.3%, AI 82.9%.
 
 The server tests run against H2. Insights integration tests use local HTTP and a Google Calendar fixture. The OCR tests use real Tesseract when its English language data is installed.
 
@@ -176,7 +196,8 @@ Household routes below start at `/api/insights/households/{id}` and require the 
 |---|---|
 | `PUT /thresholds` | Set a household rule, e.g. `{"ingredient":"tomato","unit":"COUNT","minimum":3}`. |
 | `DELETE /thresholds?ingredient=tomato` | Remove that rule. |
-| `GET /shopping-list` | Return each shortfall in the rule's unit. Matching the minimum clears the item. A missing conversion yields a null shortfall to review and leaves that item off the grocery reminder. |
+| `GET /shopping-list` | Return each shortfall in the rule's unit, with `reason` `BELOW_MINIMUM`. Items the household will run out of within 3 days at its current rate are added too, with `reason` `PREDICTED_RUN_OUT`, `runsOutOn`, and a week of use as the amount. Matching the minimum clears a `BELOW_MINIMUM` item. A missing conversion yields a null shortfall to review and leaves that item off the grocery reminder. |
+| `GET /predictions` | Run-out forecast per shared ingredient used in the last 14 days: stock, average use per day, days left and the date it runs out. The rate is total use divided by the days of history in that window (at least one). Private items and undone changes are left out. |
 | `GET /analytics?days=7` | Usage and average per day by ingredient and unit, discarded quantities and known waste cost, meals and savings. Choose 1 to 365 days. |
 | `GET /history` | Recent ledger changes visible to this member. Undone entries identify their reversing transaction. |
 | `GET /cook-now` | Starter recipes the member can cook with the stock they can use. An optional URL-encoded `url` checks a recipe link and returns missing ingredients. |
@@ -194,31 +215,49 @@ In **Shopping list**, choose **Enable calendar feed** for a revocable iCalendar 
 
 **Sync to Google** writes a grocery-run event to the opted-in member's primary Google Calendar. For local development, enable the Google Calendar API for your OAuth client and obtain an offline refresh token with the member's consent for `https://www.googleapis.com/auth/calendar.events.owned`. On the server, set `PANTRYPILOT_GOOGLE_CLIENT_ID`, `PANTRYPILOT_GOOGLE_CLIENT_SECRET`, and `PANTRYPILOT_GOOGLE_REFRESH_TOKEN_<userId>` for each consenting member. Keep the values outside the repository. Configure persistent PostgreSQL for reminders that must survive restarts. Use direct sync with a local test account. [Google OAuth offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) · [Calendar event permissions](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
 
+`scripts/google_token.py` gets the refresh token without the OAuth Playground: give it the client JSON downloaded from Google Cloud (a Web application client with the redirect URI `http://localhost:8765/callback`), approve access in the browser, and it writes the three variables to `~/.pantrypilot-google.env` without printing them. Load them with `set -a; source ~/.pantrypilot-google.env; set +a` before starting the server. While the Google app is in Testing mode the refresh token lasts 7 days.
+
 The first scheduled check runs one minute after startup and subsequent checks run every 15 minutes by default (`pantrypilot.insights.calendar-refresh`). A low-stock list creates one all-day grocery run. List changes update the existing event. Restocking, opting out or losing membership removes it on a scheduled check. Failed Google writes retry at the next check. You can test the feed and charts locally without Google credentials.
 
 ## Module integration
 
 The AI module uses `CatalogService.resolve` and `PendingChangeService.submit`, and provides `PriceEstimator` and `RecipeExtractor`. The core module provides `CatalogService`, `QuantityService`, `PendingChangeService`, `InventoryQuery`, `InventorySource` (lots and change history as one member may see them) and `HouseholdAccess` (membership checks), and publishes the events in `shared.events`. Insights used to read core's lots and history by calling core's REST API over local HTTP; it now goes through `InventorySource`, so Spring Modulith's boundary test covers that link too. Insights listens to every core event: `InventoryChanged` for lot prices, and the other four for notifications. `StubCatalog` now lives under `src/test` only, as a database-free catalog for the AI unit tests. In `ProposedLine`, `unitPrice` is the price of one unit: one item, one gram or one millilitre.
 
+## Evaluation
+
+`eval/` holds the labelled sets and scripts from the proposal's evaluation plan. Results are in `eval/results/`.
+
+| What | Result | Target |
+|---|---|---|
+| Recipe links: 20 web pages | ingredient F1 0.85 (precision 0.92, recall 0.80) | 0.85 |
+| Recipe links: 10 YouTube videos | ingredient F1 0.83 (precision 0.93, recall 0.75) | 0.70 |
+| Time from link to proposal | web pages about 1 s; videos 22 s median | under 15 s (videos miss it) |
+| Price estimates (30 New York dishes) | estimates recorded; actual menu prices still to be filled in | within 20% for 80% |
+| Calendar sync | create, update and remove checked against a real Google Calendar | 100% |
+| Undo and audit integrity | 20 random change sequences, all restored | 100% |
+| Unit conversion | property tests pass; core line coverage 94.8% | all pass, 90% |
+
+Recipe-link labels are the catalog ingredients in each recipe's printed list; ingredients the catalog lacks are left out. Most misses are catalog gaps or aliases ("coriander leaves" for cilantro, "toor dal" for lentils).
+
 ## Not done yet
 
-- Stretch goals: photos while cooking, finished-dish photo with correction memory, Instagram links.
+- Stretch goals: photos while cooking, finished-dish photo with correction memory, Instagram links, barcode scanning, Android build.
 - Speech-to-text fallback (whisper.cpp) for videos without captions.
-- The Flutter screens for capture and link paste. The test page stands in for them.
-- The Flutter pantry and household screens. The test page stands in for them.
 - Photo storage (MinIO). Photos are processed in memory and not kept.
-- The labelled evaluation sets and accuracy scripts from the proposal.
+- The grocery-photo (50 photos) and receipt (30 receipts) test sets need real photos. The price sheet needs actual menu prices.
+- The usability study (SUS with 6 to 8 people) and the two-week pilot that the run-out prediction evaluation needs.
+- Email delivery for password reset codes.
 
 Known limits of what is built:
 
 - Receipt scanning has only been tried on computer-drawn receipt images, not on phone photos of paper receipts. Sideways phone photos are not rotated, and HEIC images are not accepted.
-- Web price search has been tested against sample SearXNG answers only, never a running SearXNG.
-- The Insights integration tests ran on H2 and an isolated PostgreSQL 16 database. The first seven Flyway migrations ran on both; V8 (login and notifications) has run on H2 only. Live Google Calendar delivery still needs a check with a consenting account.
+- Web price search works against a running SearXNG, but the public engines behind it start answering with CAPTCHAs after many searches in a row; the estimator then falls back to the model.
+- All nine Flyway migrations have run on PostgreSQL 16 as well as H2 (`docker compose up -d`, then the `postgres` profile).
 - The catalog's weights, densities and shelf lives are approximate hand-entered values, not yet imported from USDA FoodData Central and FoodKeeper.
 - `PendingChangeService.submit` itself accepts a proposal for any household id. The AI endpoints check membership before they submit, and membership is checked again when a user reads or decides it.
-- There is no password reset or email verification yet, and users created through the old `POST /api/core/users` have no password and cannot sign in.
+- There is no email verification.
 - The models are called with `java.net.http.HttpClient` directly rather than through LangChain4j, and it has been run with `gemma4` rather than the Qwen2.5-VL and Llama 3.1 models named in the proposal.
 
 ## Libraries
 
-Spring Boot, Spring Data JPA, Spring JDBC, Spring Modulith, Flyway, H2, PostgreSQL driver, JavaFX, Tess4J (Tesseract), Jsoup, JUnit 5, AssertJ. External tools: Ollama, Tesseract, yt-dlp.
+Spring Boot, Spring Security, Spring Data JPA, Spring JDBC, Spring Modulith, springdoc-openapi, Flyway, H2, PostgreSQL driver, JavaFX, Tess4J (Tesseract), Jsoup, JUnit 5, jqwik, AssertJ, JaCoCo. App: Flutter with http, image_picker and shared_preferences. External tools: Ollama, Tesseract, yt-dlp, SearXNG.

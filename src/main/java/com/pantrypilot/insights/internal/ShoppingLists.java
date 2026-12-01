@@ -4,8 +4,15 @@ import com.pantrypilot.shared.CatalogService;
 import com.pantrypilot.shared.QuantityService;
 import com.pantrypilot.shared.Unit;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -15,18 +22,23 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 class ShoppingLists {
     record Rule(long ingredientId, String name, Unit unit, BigDecimal minimum) {}
-    record Item(String name, Unit unit, BigDecimal minimum, BigDecimal available, BigDecimal needed) {}
+    enum Reason { BELOW_MINIMUM, PREDICTED_RUN_OUT }
+    record Item(String name, Unit unit, BigDecimal minimum, BigDecimal available, BigDecimal needed,
+                Reason reason, LocalDate runsOutOn) {}
 
     private final JdbcClient db;
     private final CatalogService catalog;
     private final QuantityService quantities;
     private final HouseholdPantry pantry;
+    private final Predictions predictions;
 
-    ShoppingLists(JdbcClient db, CatalogService catalog, QuantityService quantities, HouseholdPantry pantry) {
+    ShoppingLists(JdbcClient db, CatalogService catalog, QuantityService quantities, HouseholdPantry pantry,
+                  Predictions predictions) {
         this.db = db;
         this.catalog = catalog;
         this.quantities = quantities;
         this.pantry = pantry;
+        this.predictions = predictions;
     }
 
     void set(long household, long user, String name, Unit unit, BigDecimal minimum) {
@@ -48,13 +60,21 @@ class ShoppingLists {
         }
     }
 
+    /**
+     * Items below their minimum, plus items the average usage rate says will run out within
+     * {@value Predictions#LEAD_DAYS} days. A predicted item asks for {@value Predictions#COVER_DAYS} days of use.
+     */
     List<Item> shopping(long household, long user) {
         var lots = pantry.visible(household, user);
         var rules = db.sql("select ingredient_id, name, unit, minimum from insights_threshold where household_id = ? order by name")
                 .param(household).query((rs, row) -> new Rule(rs.getLong(1), rs.getString(2),
                         Unit.valueOf(rs.getString(3)), rs.getBigDecimal(4))).list();
+        Map<Long, Predictions.Forecast> forecasts = new HashMap<>();
+        for (var forecast : predictions.forecast(household, user)) forecasts.put(forecast.ingredientId(), forecast);
         List<Item> list = new ArrayList<>();
+        Set<Long> listed = new HashSet<>();
         for (Rule rule : rules) {
+            listed.add(rule.ingredientId());
             BigDecimal stock = BigDecimal.ZERO;
             boolean complete = true;
             for (var lot : lots) {
@@ -64,12 +84,29 @@ class ShoppingLists {
                     else complete = false;
                 }
             }
+            var forecast = Optional.ofNullable(forecasts.get(rule.ingredientId()))
+                    .flatMap(f -> predictions.inUnit(f, rule.unit()));
+            LocalDate runsOut = forecast.map(Predictions.Forecast::runsOutOn).orElse(null);
             if (stock.compareTo(rule.minimum()) < 0) {
                 list.add(new Item(rule.name(), rule.unit(), rule.minimum(), complete ? stock : null,
-                        complete ? rule.minimum().subtract(stock) : null));
+                        complete ? rule.minimum().subtract(stock) : null, Reason.BELOW_MINIMUM, runsOut));
+            } else if (complete && forecast.isPresent() && forecast.get().runsOutSoon()) {
+                list.add(predicted(forecast.get(), rule.minimum(), stock));
+            }
+        }
+        for (var forecast : forecasts.values()) {
+            if (!listed.contains(forecast.ingredientId()) && forecast.runsOutSoon()) {
+                list.add(predicted(forecast, null, forecast.available()));
             }
         }
         return list;
+    }
+
+    private static Item predicted(Predictions.Forecast forecast, BigDecimal minimum, BigDecimal stock) {
+        BigDecimal cover = forecast.dailyRate().multiply(BigDecimal.valueOf(Predictions.COVER_DAYS));
+        BigDecimal needed = cover.subtract(stock).max(BigDecimal.ZERO).setScale(2, RoundingMode.UP).stripTrailingZeros();
+        return new Item(forecast.name(), forecast.unit(), minimum, stock, needed, Reason.PREDICTED_RUN_OUT,
+                forecast.runsOutOn());
     }
 
     void remove(long household, long user, String name) {

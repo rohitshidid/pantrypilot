@@ -105,6 +105,15 @@ public class AiJobService {
         }
     }
 
+    /**
+     * True when no worker is running a job and none is waiting. A job is marked finished just before
+     * its worker becomes free, so tests that fill the queue wait for this first.
+     */
+    boolean idle() {
+        ThreadPoolExecutor pool = (ThreadPoolExecutor) workers;
+        return pool.getActiveCount() == 0 && pool.getQueue().isEmpty();
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     void failJobsInterruptedByRestart() {
         int count = store.failInterrupted();
