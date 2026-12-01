@@ -22,6 +22,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -53,6 +54,16 @@ class AiJobServiceTest {
         return new ProposalResult(
                 new ProposedChange(householdId, 1, Source.PHOTO, Direction.IN, null, null, proposed),
                 details, List.of(), Map.of());
+    }
+
+    /** Each test counts on every worker and queue slot being free, even right after another test. */
+    @BeforeEach
+    void waitForIdleWorkers() throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        while (!jobs.idle()) {
+            if (System.nanoTime() > deadline) throw new AssertionError("workers still busy from an earlier test");
+            Thread.sleep(20);
+        }
     }
 
     private AiJob awaitFinished(long id) throws InterruptedException {
