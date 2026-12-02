@@ -149,18 +149,21 @@ class AiJobServiceTest {
 
     @Test
     void failuresAreRecordedWithAMessageTheUserCanRead() throws Exception {
+        // One at a time: submitted back to back, three jobs can fill both queue slots before an idle
+        // worker has taken the first one, and on a slow machine the third is refused as "busy".
         AiJob known = jobs.submit(JobType.RECEIPT, 103, 1, "r.png", () -> {
             throw new AiProcessingException("No text could be read from that photo");
         });
+        assertThat(awaitFinished(known.getId()).getError()).isEqualTo("No text could be read from that photo");
+
         AiJob unknown = jobs.submit(JobType.RECEIPT, 103, 1, "r.png", () -> {
             throw new IllegalStateException("NullPointer at SecretInternals.java:42");
         });
-        AiJob empty = jobs.submit(JobType.PHOTO, 103, 1, "p.png", () -> proposal(103, 0));
-
-        assertThat(awaitFinished(known.getId()).getError()).isEqualTo("No text could be read from that photo");
         AiJob unknownFinished = awaitFinished(unknown.getId());
         assertThat(unknownFinished.getStatus()).isEqualTo(JobStatus.FAILED);
         assertThat(unknownFinished.getError()).doesNotContain("SecretInternals").contains("went wrong");
+
+        AiJob empty = jobs.submit(JobType.PHOTO, 103, 1, "p.png", () -> proposal(103, 0));
         AiJob emptyFinished = awaitFinished(empty.getId());
         assertThat(emptyFinished.getStatus()).isEqualTo(JobStatus.FAILED);
         assertThat(emptyFinished.getError()).isEqualTo(JobStore.NOTHING_FOUND);
