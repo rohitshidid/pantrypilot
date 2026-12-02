@@ -31,9 +31,11 @@ class ShoppingLists {
     private final QuantityService quantities;
     private final HouseholdPantry pantry;
     private final Predictions predictions;
+    private final InsightsSettings settings;
 
     ShoppingLists(JdbcClient db, CatalogService catalog, QuantityService quantities, HouseholdPantry pantry,
-                  Predictions predictions) {
+                  Predictions predictions, InsightsSettings settings) {
+        this.settings = settings;
         this.db = db;
         this.catalog = catalog;
         this.quantities = quantities;
@@ -60,15 +62,22 @@ class ShoppingLists {
         }
     }
 
-    /**
-     * Items below their minimum, plus items the average usage rate says will run out within
-     * {@value Predictions#LEAD_DAYS} days. A predicted item asks for {@value Predictions#COVER_DAYS} days of use.
-     */
-    List<Item> shopping(long household, long user) {
-        var lots = pantry.visible(household, user);
-        var rules = db.sql("select ingredient_id, name, unit, minimum from insights_threshold where household_id = ? order by name")
+    List<Rule> rules(long household, long user) {
+        pantry.visible(household, user);
+        return rules(household);
+    }
+
+    private List<Rule> rules(long household) {
+        return db.sql("select ingredient_id, name, unit, minimum from insights_threshold where household_id = ? order by name")
                 .param(household).query((rs, row) -> new Rule(rs.getLong(1), rs.getString(2),
                         Unit.valueOf(rs.getString(3)), rs.getBigDecimal(4))).list();
+    }
+
+    /** Items below their minimum, plus items predicted to run out within the household's lead days. */
+    List<Item> shopping(long household, long user) {
+        var lots = pantry.visible(household, user);
+        var rules = rules(household);
+        int cover = settings.prediction(household).coverDays();
         Map<Long, Predictions.Forecast> forecasts = new HashMap<>();
         for (var forecast : predictions.forecast(household, user)) forecasts.put(forecast.ingredientId(), forecast);
         List<Item> list = new ArrayList<>();
@@ -91,19 +100,19 @@ class ShoppingLists {
                 list.add(new Item(rule.name(), rule.unit(), rule.minimum(), complete ? stock : null,
                         complete ? rule.minimum().subtract(stock) : null, Reason.BELOW_MINIMUM, runsOut));
             } else if (complete && forecast.isPresent() && forecast.get().runsOutSoon()) {
-                list.add(predicted(forecast.get(), rule.minimum(), stock));
+                list.add(predicted(forecast.get(), rule.minimum(), stock, cover));
             }
         }
         for (var forecast : forecasts.values()) {
             if (!listed.contains(forecast.ingredientId()) && forecast.runsOutSoon()) {
-                list.add(predicted(forecast, null, forecast.available()));
+                list.add(predicted(forecast, null, forecast.available(), cover));
             }
         }
         return list;
     }
 
-    private static Item predicted(Predictions.Forecast forecast, BigDecimal minimum, BigDecimal stock) {
-        BigDecimal cover = forecast.dailyRate().multiply(BigDecimal.valueOf(Predictions.COVER_DAYS));
+    private static Item predicted(Predictions.Forecast forecast, BigDecimal minimum, BigDecimal stock, int coverDays) {
+        BigDecimal cover = forecast.dailyRate().multiply(BigDecimal.valueOf(coverDays));
         BigDecimal needed = cover.subtract(stock).max(BigDecimal.ZERO).setScale(2, RoundingMode.UP).stripTrailingZeros();
         return new Item(forecast.name(), forecast.unit(), minimum, stock, needed, Reason.PREDICTED_RUN_OUT,
                 forecast.runsOutOn());

@@ -22,6 +22,11 @@ class ShoppingController {
         return predictions.forecast(household, userId);
     }
 
+    @GetMapping("/thresholds")
+    List<ShoppingLists.Rule> thresholds(@PathVariable long household, @RequestParam long userId) {
+        return lists.rules(household, userId);
+    }
+
     @PutMapping("/thresholds")
     void set(@PathVariable long household, @RequestParam long userId, @RequestBody Threshold rule) {
         lists.set(household, userId, rule.ingredient(), rule.unit(), rule.minimum());

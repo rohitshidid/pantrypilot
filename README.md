@@ -15,7 +15,7 @@ One Spring Boot server (Java 21) split into three modules, one per team member. 
 | `com.pantrypilot.shared` | all | The team contract: interfaces, `ProposedChange`, events |
 | `com.pantrypilot.ai` | Rohit | **Built**: receipt scan, grocery photos, recipe links, price estimator, threaded job pipeline |
 | `com.pantrypilot.core` | Prachiti | **Built**: catalog and unit conversion, households and roles, confirmation queue, transactional ledger with audit log and undo, private items, expiry and leftovers |
-| `com.pantrypilot.insights` | Vishvak | Shared shopping lists, usage and waste analytics, cooking savings, recipe availability and grocery reminders |
+| `com.pantrypilot.insights` | Vishvak | Shared shopping lists, run-out predictions with household settings, usage and waste analytics, cooking savings, recipe availability, grocery reminders, notifications, live updates to open dashboards, and the JavaFX desktop client |
 
 The iPhone app (Flutter) lives in `mobile/`, and the JavaFX desktop client in `desktop/`. Both use the same REST server as the browser test page. The API description is served at `/swagger-ui.html` and exported to `docs/openapi.yaml`.
 
@@ -97,12 +97,13 @@ Settings are environment variables:
 
 | What | Command | Needs |
 |---|---|---|
-| Server (225 tests) | `./mvnw test` | Java 21 |
+| Server (239 tests) | `./mvnw test` | Java 21 |
 | Desktop client | `./mvnw -f desktop/pom.xml test` | Java 21 |
 | App static checks and widget tests | `cd mobile && flutter analyze && flutter test` | Flutter |
 | App end to end | `cd mobile && flutter test integration_test -d macos` | a running server |
 | Recipe-link evaluation | `python3 eval/run_recipe_links.py` | a server started with `--pantrypilot.auth.enabled=false` |
 | Price evaluation | `python3 eval/run_prices.py` | the same, and prices filled into `eval/menu-prices.csv` |
+| Run-out prediction evaluation | `./mvnw -q compile && java -cp target/classes com.pantrypilot.insights.internal.PredictionEvaluation` | Java 21 |
 
 The coverage report is written to `target/site/jacoco/index.html` after `./mvnw test`.
 
@@ -239,24 +240,28 @@ With Java 21 active, start the server and desktop in separate terminals at the r
 ./mvnw -f desktop/pom.xml javafx:run
 ```
 
-Sign in at the top of the window (the demo user is `demo@pantrypilot.local`, password `demo1234`); the desktop then opens your first household. To switch, enter another household ID and click **Load household**. The **Notifications** tab shows the household feed. Set `PANTRYPILOT_SERVER` on the desktop to connect to a server other than `http://localhost:8090`. Run the desktop HTTP client test with `./mvnw -f desktop/pom.xml test`.
+Sign in at the top of the window (the demo user is `demo@pantrypilot.local`, password `demo1234`); the desktop then opens your first household. To switch, enter another household ID and click **Load household**. The **Notifications** tab shows the household feed. The **Shopping list** tab shows what to buy and the run-out forecast. The **Settings** tab holds the household's prediction settings, which notification kinds you see, stock minimums, grocery reminders and live updates. With live updates on (the default), the window reloads by itself shortly after anyone in the household changes something. Set `PANTRYPILOT_SERVER` on the desktop to connect to a server other than `http://localhost:8090`. Run the desktop HTTP client test with `./mvnw -f desktop/pom.xml test`.
 
-**Try the shopping loop.** Add four shared tomatoes in the browser. In the desktop shopping tab, set tomato to a minimum of three in `COUNT`. Confirm a recipe that uses two tomatoes, then click **Load household**. The list shows one tomato to buy. Undo the deduction and reload to clear it. Personal lots only contribute to their owner's recipe availability.
+**Try the shopping loop.** Add four shared tomatoes in the browser. In the desktop **Settings** tab, under **Stock minimums**, set tomato to a minimum of three in `COUNT`. Confirm a recipe that uses two tomatoes. The open window reloads by itself and **Shopping list** shows one tomato to buy. Undo the deduction and it clears again. Personal lots only contribute to their owner's recipe availability.
 
 Household routes below start at `/api/insights/households/{id}` and require the current member's `userId`. Errors come back as `{"error": "..."}`, the same shape as the core API, and the desktop shows that message.
 
 | Method and suffix | Purpose |
 |---|---|
+| `GET /thresholds` | The household's stock minimums. |
 | `PUT /thresholds` | Set a household rule, e.g. `{"ingredient":"tomato","unit":"COUNT","minimum":3}`. |
 | `DELETE /thresholds?ingredient=tomato` | Remove that rule. |
-| `GET /shopping-list` | Return each shortfall in the rule's unit, with `reason` `BELOW_MINIMUM`. Items the household will run out of within 3 days at its current rate are added too, with `reason` `PREDICTED_RUN_OUT`, `runsOutOn`, and a week of use as the amount. Matching the minimum clears a `BELOW_MINIMUM` item. A missing conversion yields a null shortfall to review and leaves that item off the grocery reminder. |
-| `GET /predictions` | Run-out forecast per shared ingredient used in the last 14 days: stock, average use per day, days left and the date it runs out. The rate is total use divided by the days of history in that window (at least one). Private items and undone changes are left out. |
+| `GET /shopping-list` | Return each shortfall in the rule's unit, with `reason` `BELOW_MINIMUM`. Items the household will run out of within its lead days (3 by default) at its current rate are added too, with `reason` `PREDICTED_RUN_OUT`, `runsOutOn`, and its cover days of use (7 by default) as the amount. Matching the minimum clears a `BELOW_MINIMUM` item. A missing conversion yields a null shortfall to review and leaves that item off the grocery reminder. |
+| `GET /predictions` | Run-out forecast per shared ingredient used in the household's window (14 days by default): stock, use per day, days left, the date it runs out and `runsOutSoon`. The default rate is total use divided by the days of history in that window (at least one); `RECENT_WEIGHTED` halves a use's weight every quarter of the window instead. Private items and undone changes are left out. |
+| `GET /settings` | The household's prediction settings (`windowDays`, `leadDays`, `coverDays`, `method`) and the notification kinds this member muted (`mutedKinds`). |
+| `PUT /settings` | Change any of them, e.g. `{"leadDays":2,"mutedKinds":["COOKED"]}`. Limits: window 3 to 60 days, lead 1 to 14, cover 1 to 30 and not shorter than lead. Prediction settings apply to the whole household; mutes only to you. |
+| `GET /live` | A server-sent event stream. It sends `changed` with `inventory`, `notification` or `settings` after a change in this household commits, and a ping every 20 seconds. Events carry no data, so clients re-read through the normal endpoints. |
 | `GET /analytics?days=7` | Usage and average per day by ingredient and unit, discarded quantities and known waste cost, meals and savings. Choose 1 to 365 days. |
 | `GET /history` | Recent ledger changes visible to this member. Undone entries identify their reversing transaction. |
 | `GET /cook-now` | Starter recipes the member can cook with the stock they can use. An optional URL-encoded `url` checks a recipe link and returns missing ingredients. |
 | `PUT /calendar` | Opt in and obtain a private iCalendar path. Add `google=true` to enable direct Google Calendar sync for a configured member. |
 | `DELETE /calendar` | Revoke the feed immediately and queue removal of the direct Google reminder. |
-| `GET /notifications` | The 50 newest notices for this member, newest first (see below). |
+| `GET /notifications` | The 50 newest notices for this member, newest first, without the kinds they muted (see below). |
 
 **Notifications.** Insights turns core's events into notices. `ItemExpiringSoon` gives "Milk expires today. Use it first." to the household, or to the owner only when the item is private. `DishCooked` gives "Pat cooked Pasta (2 servings, $4.80 of ingredients)." to the household. After `ItemConsumed` or `ItemDiscarded`, if the person can no longer see any of that ingredient, they alone get "You have run out of eggs." so a member's private items never show in anyone else's feed. A daily check that runs twice does not repeat a notice.
 
@@ -264,7 +269,7 @@ Household routes below start at `/api/insights/households/{id}` and require the 
 
 ### Grocery reminders
 
-In **Shopping list**, choose **Enable calendar feed** for a revocable iCalendar URL. Google Calendar's **Other calendars → From URL** option needs an address Google can reach. Anyone with the private feed URL can read that grocery reminder.
+In **Settings**, under **Grocery reminders**, choose **Enable calendar feed** for a revocable iCalendar URL. Google Calendar's **Other calendars → From URL** option needs an address Google can reach. Anyone with the private feed URL can read that grocery reminder.
 
 **Sync to Google** writes a grocery-run event to the opted-in member's primary Google Calendar. For local development, enable the Google Calendar API for your OAuth client and obtain an offline refresh token with the member's consent for `https://www.googleapis.com/auth/calendar.events.owned`. On the server, set `PANTRYPILOT_GOOGLE_CLIENT_ID`, `PANTRYPILOT_GOOGLE_CLIENT_SECRET`, and `PANTRYPILOT_GOOGLE_REFRESH_TOKEN_<userId>` for each consenting member. Keep the values outside the repository. Configure persistent PostgreSQL for reminders that must survive restarts. Use direct sync with a local test account. [Google OAuth offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) · [Calendar event permissions](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
 
@@ -289,6 +294,9 @@ The AI module uses `CatalogService.resolve` and `PendingChangeService.submit`, a
 | Calendar sync | create, update and remove checked against a real Google Calendar | 100% |
 | Undo and audit integrity | 20 random change sequences, all restored | 100% |
 | Unit conversion | property tests pass; core line coverage 94.8% | all pass, 90% |
+| Run-out prediction (simulated) | mean error 2.1 days, 70% within 2 days; baseline 3.2 days, 50% | beat the baseline |
+
+The prediction evaluation (`eval/results/predictions.md`) simulates 300 ingredients for 120 days, half of which change habit once, and checks every second day when the stock really runs out. The baseline assumes the last restock lasts as long as the one before it. The recent-weighted rate does slightly better right after a habit change but worse overall, because it chases day-to-day noise, so the average rate stays the default.
 
 Recipe-link labels are the catalog ingredients in each recipe's printed list; ingredients the catalog lacks are left out. Most misses are catalog gaps or aliases ("coriander leaves" for cilantro, "toor dal" for lentils).
 
@@ -298,7 +306,7 @@ Recipe-link labels are the catalog ingredients in each recipe's printed list; in
 - Speech-to-text fallback (whisper.cpp) for videos without captions.
 - Photo storage (MinIO). Photos are processed in memory and not kept.
 - The grocery-photo (50 photos) and receipt (30 receipts) test sets need real photos. The price sheet needs actual menu prices.
-- The usability study (SUS with 6 to 8 people) and the two-week pilot that the run-out prediction evaluation needs.
+- The usability study (SUS with 6 to 8 people), and the two-week pilot to repeat the run-out prediction evaluation on real households instead of simulated ones.
 - Email delivery for password reset codes.
 
 Known limits of what is built:

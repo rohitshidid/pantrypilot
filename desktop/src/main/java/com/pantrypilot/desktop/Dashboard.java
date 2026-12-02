@@ -4,19 +4,27 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.util.ArrayList;
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import javafx.animation.PauseTransition;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.concurrent.Task;
 import javafx.geometry.*;
 import javafx.scene.*;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 public class Dashboard extends Application {
+    record Rule(String name, String minimum, String unit) {}
+
     private final DashboardClient api;
     private final TextField household = new TextField("1");
     private final TextField email = new TextField("demo@pantrypilot.local");
@@ -30,6 +38,19 @@ public class Dashboard extends Application {
     private final ListView<String> history = list("No visible changes.");
     private final ListView<String> recipes = list("No starter recipes match the current pantry.");
     private final ListView<String> notifications = list("No notifications yet.");
+    private final ListView<String> forecast = list("Nothing used from shared stock in the prediction window.");
+    private final TableView<Rule> thresholds = new TableView<>();
+    private final Spinner<Integer> windowDays = new Spinner<>(3, 60, 14);
+    private final Spinner<Integer> leadDays = new Spinner<>(1, 14, 3);
+    private final Spinner<Integer> coverDays = new Spinner<>(1, 30, 7);
+    private final ChoiceBox<String> method = new ChoiceBox<>();
+    private final CheckBox showExpiring = new CheckBox("Items about to expire");
+    private final CheckBox showCooked = new CheckBox("Dishes cooked");
+    private final CheckBox showRanOut = new CheckBox("Items I ran out of");
+    private final CheckBox liveUpdates = new CheckBox("Reload when anyone in the household changes something");
+    private final PauseTransition reloadSoon = new PauseTransition(Duration.millis(400));
+    private AutoCloseable live;
+    private boolean busy;
     private final TextField calendarUrl = new TextField();
     private final Button refresh = new Button("Load household");
     private long activeHousehold;
@@ -65,7 +86,10 @@ public class Dashboard extends Application {
         scroll.setFitToWidth(true);
         tabs.getTabs().addAll(tab("Overview", scroll), tab("Shopping list", shoppingTab()),
                 tab("Expiry · 7 days", expiry), tab("History", history), tab("Cook now", recipeTab()),
-                tab("Notifications", notifications));
+                tab("Notifications", notifications), tab("Settings", settingsTab()));
+        liveUpdates.setSelected(true);
+        reloadSoon.setOnFinished(event -> quietReload());
+        stage.setOnHidden(event -> stopListening());
         var root = new BorderPane(tabs, identity, null, status, null);
         BorderPane.setMargin(status, new Insets(10, 20, 10, 20));
         var scene = new Scene(root, 1000, 760);
@@ -104,34 +128,67 @@ public class Dashboard extends Application {
     }
 
     private Pane shoppingTab() {
-        TextField name = new TextField();
-        name.setPromptText("Ingredient");
-        TextField minimum = new TextField();
+        var box = new VBox(12, new Label("To buy"), shopping, new Label("Run-out forecast (shared stock)"), forecast);
+        box.setPadding(new Insets(16));
+        VBox.setVgrow(shopping, Priority.ALWAYS);
+        VBox.setVgrow(forecast, Priority.ALWAYS);
+        return box;
+    }
+
+    private ScrollPane settingsTab() {
+        method.getItems().addAll("AVERAGE", "RECENT_WEIGHTED");
+        method.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String value) {
+                return "RECENT_WEIGHTED".equals(value) ? "Recent-weighted rate" : "Average rate";
+            }
+            @Override public String fromString(String text) { return text; }
+        });
+        var predictionGrid = new GridPane();
+        predictionGrid.setHgap(10);
+        predictionGrid.setVgap(8);
+        predictionGrid.addRow(0, new Label("Days of history to use"), windowDays);
+        predictionGrid.addRow(1, new Label("Warn when it runs out within (days)"), leadDays);
+        predictionGrid.addRow(2, new Label("Buy enough for (days)"), coverDays);
+        predictionGrid.addRow(3, new Label("Usage rate"), method);
+        var save = new Button("Save settings");
+        save.setOnAction(event -> saveSettings());
+
+        var ingredient = new TextField();
+        ingredient.setPromptText("Ingredient");
+        var minimum = new TextField();
         minimum.setPromptText("Minimum stock");
+        minimum.setPrefColumnCount(8);
         var unit = new ChoiceBox<String>();
         unit.getItems().addAll("COUNT", "G", "ML");
         unit.setValue("COUNT");
-        var save = new Button("Save threshold");
-        save.setOnAction(event -> {
-            String ingredient = name.getText().strip();
+        var add = new Button("Save minimum");
+        add.setOnAction(event -> {
+            String name = ingredient.getText().strip();
             String measure = unit.getValue();
             BigDecimal amount;
             try { amount = new BigDecimal(minimum.getText().strip()); }
             catch (NumberFormatException invalid) { status.setText("Enter a numeric minimum."); return; }
             run(() -> {
-                api.threshold(activeHousehold, activeUser, ingredient, measure, amount);
+                api.threshold(activeHousehold, activeUser, name, measure, amount);
                 return api.load(activeHousehold, activeUser);
-            }, this::display);
+            }, data -> { display(data); ingredient.clear(); minimum.clear(); });
         });
-        var subscribe = new Button("Enable calendar feed");
-        var remove = new Button("Remove threshold");
+        var remove = new Button("Remove selected");
         remove.setOnAction(event -> {
-            String ingredient = name.getText().strip();
+            var selected = thresholds.getSelectionModel().getSelectedItem();
+            if (selected == null) { status.setText("Select a minimum to remove."); return; }
             run(() -> {
-                api.removeThreshold(activeHousehold, activeUser, ingredient);
+                api.removeThreshold(activeHousehold, activeUser, selected.name());
                 return api.load(activeHousehold, activeUser);
             }, this::display);
         });
+        thresholds.setPlaceholder(new Label("No minimums set. Items still appear when they are predicted to run out."));
+        thresholds.setPrefHeight(180);
+        thresholds.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        thresholds.getColumns().setAll(List.of(
+                column("Ingredient", Rule::name), column("Minimum", Rule::minimum), column("Unit", Rule::unit)));
+
+        var subscribe = new Button("Enable calendar feed");
         var google = new Button("Sync to Google");
         var revoke = new Button("Turn off reminders");
         calendarUrl.setEditable(false);
@@ -149,11 +206,78 @@ public class Dashboard extends Application {
             calendarUrl.clear();
             status.setText("Feed revoked. Google reminder removal runs at the next scheduled check.");
         }));
-        var box = new VBox(12, new HBox(8, name, minimum, unit, save, remove), shopping,
-                new HBox(8, subscribe, google, revoke), calendarUrl);
+
+        liveUpdates.setOnAction(event -> listen());
+        var box = new VBox(12,
+                heading("Predictions (whole household)"), predictionGrid,
+                heading("Notifications I see"), new HBox(16, showExpiring, showCooked, showRanOut), save,
+                new Separator(),
+                heading("Stock minimums"), new HBox(8, ingredient, minimum, unit, add, remove), thresholds,
+                new Separator(),
+                heading("Grocery reminders"), new HBox(8, subscribe, google, revoke), calendarUrl,
+                new Separator(),
+                heading("Live updates"), liveUpdates);
         box.setPadding(new Insets(16));
-        VBox.setVgrow(shopping, Priority.ALWAYS);
-        return box;
+        var scroll = new ScrollPane(box);
+        scroll.setFitToWidth(true);
+        return scroll;
+    }
+
+    private void saveSettings() {
+        List<String> muted = new ArrayList<>();
+        if (!showExpiring.isSelected()) muted.add("EXPIRING");
+        if (!showCooked.isSelected()) muted.add("COOKED");
+        if (!showRanOut.isSelected()) muted.add("RAN_OUT");
+        Map<String, Object> body = Map.of("windowDays", windowDays.getValue(), "leadDays", leadDays.getValue(),
+                "coverDays", coverDays.getValue(), "method", method.getValue(), "mutedKinds", muted);
+        run(() -> {
+            api.saveSettings(activeHousehold, activeUser, body);
+            return api.load(activeHousehold, activeUser);
+        }, data -> { display(data); status.setText("Settings saved."); });
+    }
+
+    private void showSettings(JsonNode settings) {
+        windowDays.getValueFactory().setValue(settings.path("windowDays").asInt(14));
+        leadDays.getValueFactory().setValue(settings.path("leadDays").asInt(3));
+        coverDays.getValueFactory().setValue(settings.path("coverDays").asInt(7));
+        method.setValue(settings.path("method").asText("AVERAGE"));
+        List<String> muted = new ArrayList<>();
+        settings.path("mutedKinds").forEach(kind -> muted.add(kind.asText()));
+        showExpiring.setSelected(!muted.contains("EXPIRING"));
+        showCooked.setSelected(!muted.contains("COOKED"));
+        showRanOut.setSelected(!muted.contains("RAN_OUT"));
+    }
+
+    /** (Re)opens the live stream for the active household, or closes it when switched off. */
+    private void listen() {
+        stopListening();
+        if (!liveUpdates.isSelected() || activeHousehold == 0) return;
+        long household = activeHousehold;
+        long user = activeUser;
+        live = api.live(household, user, () -> Platform.runLater(() -> {
+            if (household == activeHousehold) reloadSoon.playFromStart();
+        }));
+    }
+
+    private void stopListening() {
+        if (live == null) return;
+        try { live.close(); } catch (Exception ignored) { }
+        live = null;
+    }
+
+    /** Reload without locking the window, after a burst of live changes settles. */
+    private void quietReload() {
+        long household = activeHousehold;
+        if (household == 0 || busy) return;
+        var task = new Task<DashboardClient.Data>() {
+            @Override protected DashboardClient.Data call() throws Exception { return api.load(household, activeUser); }
+        };
+        task.setOnSucceeded(event -> {
+            if (household != activeHousehold) return;
+            display(task.getValue());
+            status.setText("Updated from the household at " + LocalTime.now().withNano(0));
+        });
+        Thread.startVirtualThread(task);
     }
 
     private Pane recipeTab() {
@@ -187,11 +311,13 @@ public class Dashboard extends Application {
             return;
         }
         activeHousehold = 0;
+        stopListening();
         calendarUrl.clear();
         tabs.setVisible(false);
         run(() -> api.load(selectedHousehold, selectedUser), data -> {
             activeHousehold = selectedHousehold;
             display(data);
+            listen();
             tabs.setDisable(false);
             tabs.setVisible(true);
         });
@@ -215,6 +341,13 @@ public class Dashboard extends Application {
         showRecipes(data.recipes());
         rows(notifications, data.notifications(), row -> row.path("at").asText().replace('T', ' ').split("\\.")[0]
                 + "   ·   " + row.path("message").asText());
+        rows(forecast, data.predictions(), row -> row.path("name").asText() + "   ·   " + amount(row, "available") + " "
+                + row.path("unit").asText() + " left   ·   about " + amount(row, "dailyRate") + " a day   ·   "
+                + (row.path("runsOutOn").isTextual() ? "runs out by " + row.path("runsOutOn").asText() : "not running out"));
+        thresholds.getItems().clear();
+        data.thresholds().forEach(row -> thresholds.getItems().add(
+                new Rule(row.path("name").asText(), amount(row, "minimum"), row.path("unit").asText())));
+        showSettings(data.settings());
         status.setText("Household " + activeHousehold + "  ·  User " + activeUser);
     }
 
@@ -227,6 +360,7 @@ public class Dashboard extends Application {
     }
 
     private <T> void run(Callable<T> call, Consumer<T> success) {
+        busy = true;
         identity.setDisable(true);
         tabs.setDisable(true);
         status.setText("Loading…");
@@ -240,7 +374,7 @@ public class Dashboard extends Application {
         Thread.startVirtualThread(task);
     }
 
-    private void unlock() { identity.setDisable(false); tabs.setDisable(activeHousehold == 0); }
+    private void unlock() { busy = false; identity.setDisable(false); tabs.setDisable(activeHousehold == 0); }
     private static String amount(JsonNode row, String key) { return row.path(key).decimalValue().stripTrailingZeros().toPlainString(); }
     private static ListView<String> list(String empty) {
         var list = new ListView<String>();
@@ -250,6 +384,16 @@ public class Dashboard extends Application {
     private static void rows(ListView<String> list, JsonNode values, Function<JsonNode, String> render) {
         list.getItems().clear();
         values.forEach(row -> list.getItems().add(render.apply(row)));
+    }
+    private static Label heading(String text) {
+        var label = new Label(text);
+        label.getStyleClass().add("section");
+        return label;
+    }
+    private static TableColumn<Rule, String> column(String title, Function<Rule, String> value) {
+        var column = new TableColumn<Rule, String>(title);
+        column.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(value.apply(cell.getValue())));
+        return column;
     }
     private static Tab tab(String label, Node node) { var tab = new Tab(label, node); tab.setClosable(false); return tab; }
     public static void main(String[] args) { launch(args); }
