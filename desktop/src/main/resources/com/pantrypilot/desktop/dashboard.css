@@ -8,3 +8,4 @@
 .chart-bar { -fx-bar-fill: #388160; }
 .list-cell { -fx-padding: 9 12 9 12; }
 .list-cell:filled:odd { -fx-background-color: #f1f4ea; }
+.section { -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #194d3c; }

@@ -120,7 +120,7 @@ class Notifications {
         return value != null && value.signum() > 0;
     }
 
-    /** Newest first: household-wide notices plus the ones addressed to this user. */
+    /** Newest first: household-wide notices plus the ones addressed to this user, minus muted kinds. */
     List<Notice> feed(long household, long user) {
         if (!access.isMember(household, user)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Household membership required");
@@ -128,8 +128,9 @@ class Notifications {
         return db.sql("""
                 select id, kind, message, created_at from insights_notification
                 where household_id = ? and (recipient_id is null or recipient_id = ?)
+                and kind not in (select kind from insights_muted_kind where household_id = ? and user_id = ?)
                 order by created_at desc, id desc limit ?""")
-                .param(household).param(user).param(FEED_SIZE)
+                .param(household).param(user).param(household).param(user).param(FEED_SIZE)
                 .query((rs, row) -> new Notice(rs.getLong(1), rs.getString(2), rs.getString(3),
                         rs.getTimestamp(4).toInstant()))
                 .list();

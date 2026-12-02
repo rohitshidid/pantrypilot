@@ -12,10 +12,13 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 final class DashboardClient {
     record Data(JsonNode analytics, JsonNode shopping, JsonNode expiry, JsonNode history, JsonNode recipes,
-                JsonNode notifications) {}
+                JsonNode notifications, JsonNode predictions, JsonNode thresholds, JsonNode settings) {}
     /** Who signed in; every later request carries the token. */
     record Session(long userId, String name, String token) {}
     private final URI base;
@@ -43,7 +46,63 @@ final class DashboardClient {
         return new Data(read(insights + "/analytics" + actor), read(insights + "/shopping-list" + actor),
                 read("/api/core/households/" + household + "/expiring" + actor + "&days=7"),
                 read(insights + "/history" + actor), read(insights + "/cook-now" + actor),
-                read(insights + "/notifications" + actor));
+                read(insights + "/notifications" + actor), read(insights + "/predictions" + actor),
+                read(insights + "/thresholds" + actor), read(insights + "/settings" + actor));
+    }
+
+    JsonNode saveSettings(long household, long user, Map<String, Object> settings) throws Exception {
+        return send("PUT", insights(household) + "/settings?userId=" + user, settings);
+    }
+
+    /**
+     * Listens to the household's live stream on a background thread and calls {@code onChange} for every
+     * change. Reconnects with a growing pause if the server goes away; close the result to stop.
+     */
+    AutoCloseable live(long household, long user, Runnable onChange) {
+        var running = new AtomicBoolean(true);
+        var open = new AtomicReference<Stream<String>>();
+        var uri = base.resolve(insights(household) + "/live?userId=" + user);
+        Thread.startVirtualThread(() -> {
+            long pause = 1_000;
+            boolean reconnect = false;
+            while (running.get()) {
+                try {
+                    var req = HttpRequest.newBuilder(uri).header("Accept", "text/event-stream");
+                    String signedIn = token;
+                    if (signedIn != null) req.header("Authorization", "Bearer " + signedIn);
+                    var response = http.send(req.GET().build(), HttpResponse.BodyHandlers.ofLines());
+                    if (response.statusCode() != 200) throw new IOException("live " + response.statusCode());
+                    pause = 1_000;
+                    // Anything may have changed while disconnected.
+                    if (reconnect) onChange.run();
+                    reconnect = true;
+                    try (var lines = response.body()) {
+                        open.set(lines);
+                        // The server's 20-second ping wakes this loop, so a closed listener ends soon after.
+                        var it = lines.iterator();
+                        while (running.get() && it.hasNext()) {
+                            String line = it.next();
+                            if (line.startsWith("data:") && !line.startsWith("data:ready")) onChange.run();
+                        }
+                    }
+                } catch (IOException | RuntimeException dropped) {
+                    // fall through to the pause and retry
+                } catch (InterruptedException stop) {
+                    return;
+                }
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException stop) {
+                    return;
+                }
+                pause = Math.min(pause * 2, 30_000);
+            }
+        });
+        return () -> {
+            running.set(false);
+            var lines = open.get();
+            if (lines != null) lines.close();
+        };
     }
 
     void threshold(long household, long user, String ingredient, String unit, BigDecimal minimum) throws Exception {

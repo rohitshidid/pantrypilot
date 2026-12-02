@@ -11,6 +11,32 @@ security:
 - bearer: []
 paths:
   /api/insights/households/{household}/thresholds:
+    get:
+      tags:
+      - shopping-controller
+      operationId: thresholds
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Rule"
     put:
       tags:
       - shopping-controller
@@ -62,6 +88,61 @@ paths:
       responses:
         "204":
           description: No Content
+  /api/insights/households/{household}/settings:
+    get:
+      tags:
+      - controller
+      operationId: get
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Settings"
+    put:
+      tags:
+      - controller
+      operationId: put
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Settings"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Settings"
   /api/insights/households/{household}/calendar:
     put:
       tags:
@@ -909,6 +990,31 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Notice"
+  /api/insights/households/{household}/live:
+    get:
+      tags:
+      - controller
+      operationId: live
+      parameters:
+      - name: household
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/SseEmitter"
   /api/insights/households/{household}/history:
     get:
       tags:
@@ -1383,6 +1489,28 @@ components:
           - ML
         minimum:
           type: number
+    Settings:
+      type: object
+      properties:
+        windowDays:
+          type: integer
+          format: int32
+        leadDays:
+          type: integer
+          format: int32
+        coverDays:
+          type: integer
+          format: int32
+        method:
+          type: string
+          enum:
+          - AVERAGE
+          - RECENT_WEIGHTED
+        mutedKinds:
+          uniqueItems: true
+          type: array
+          items:
+            type: string
     EditBody:
       type: object
       properties:
@@ -1881,6 +2009,22 @@ components:
           type: number
         saved:
           type: number
+    Rule:
+      type: object
+      properties:
+        ingredientId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        unit:
+          type: string
+          enum:
+          - COUNT
+          - G
+          - ML
+        minimum:
+          type: number
     Item:
       type: object
       properties:
@@ -1929,6 +2073,8 @@ components:
         runsOutOn:
           type: string
           format: date
+        runsOutSoon:
+          type: boolean
     Notice:
       type: object
       properties:
@@ -1942,6 +2088,12 @@ components:
         at:
           type: string
           format: date-time
+    SseEmitter:
+      type: object
+      properties:
+        timeout:
+          type: integer
+          format: int64
     Entry:
       type: object
       properties:
