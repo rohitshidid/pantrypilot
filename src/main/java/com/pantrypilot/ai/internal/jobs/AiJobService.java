@@ -5,11 +5,12 @@ import com.pantrypilot.ai.internal.AiProperties;
 import com.pantrypilot.ai.internal.ProposalResult;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -27,8 +28,10 @@ import org.springframework.stereotype.Service;
  * request only records a job and returns its id at once; the work itself runs
  * on a fixed pool of worker threads and the client polls for the result.
  *
- * <p>The pool has a bounded queue. When it is full new work is refused with
- * {@link QueueFullException} instead of piling up without limit.
+ * <p>At most {@code workers + queueCapacity} jobs are running or waiting at once. Further work is
+ * refused with {@link QueueFullException} instead of piling up without limit. The limit is counted
+ * with a semaphore rather than a bounded queue, so a quick burst is not refused while idle workers
+ * have yet to take jobs off the queue.
  */
 @Service
 public class AiJobService {
@@ -37,18 +40,22 @@ public class AiJobService {
 
     private final JobStore store;
     private final ExecutorService workers;
+    private final Semaphore slots;
+    private final int capacity;
     private final Duration timeout;
 
     public AiJobService(JobStore store, AiProperties properties) {
         AiProperties.Jobs config = properties.jobs();
         this.store = store;
         this.timeout = config.timeout();
+        this.capacity = config.workers() + config.queueCapacity();
+        this.slots = new Semaphore(capacity);
         this.workers = new ThreadPoolExecutor(
                 config.workers(),
                 config.workers(),
                 0L,
                 TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(config.queueCapacity()),
+                new LinkedBlockingQueue<>(),
                 namedThreads("ai-job-"));
     }
 
@@ -57,17 +64,22 @@ public class AiJobService {
      *
      * @param work produces the proposal; runs on a worker thread
      * @return the job, already saved, in state QUEUED
-     * @throws QueueFullException when the queue is full
+     * @throws QueueFullException when every worker is busy and the queue is full
      */
     public AiJob submit(JobType type, long householdId, long userId, String inputSummary, Supplier<ProposalResult> work) {
         AiJob job = store.create(type, householdId, userId, inputSummary);
         long id = job.getId();
+        if (!slots.tryAcquire()) {
+            store.fail(id, new QueueFullException().getMessage());
+            throw new QueueFullException();
+        }
         try {
             CompletableFuture
                     .supplyAsync(() -> run(id, work), workers)
                     .orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
                     .whenComplete((result, failure) -> finish(id, result, failure));
         } catch (RejectedExecutionException e) {
+            slots.release();
             store.fail(id, new QueueFullException().getMessage());
             throw new QueueFullException();
         }
@@ -75,13 +87,18 @@ public class AiJobService {
     }
 
     private ProposalResult run(long id, Supplier<ProposalResult> work) {
-        if (!store.markRunning(id)) {
-            return null;
+        // The slot is freed when the worker is done, not on timeout, so a stuck job still counts.
+        try {
+            if (!store.markRunning(id)) {
+                return null;
+            }
+            ProposalResult result = work.get();
+            // Stored here, on the worker thread, so the database write never runs on the timeout timer thread.
+            store.complete(id, result);
+            return result;
+        } finally {
+            slots.release();
         }
-        ProposalResult result = work.get();
-        // Stored here, on the worker thread, so the database write never runs on the timeout timer thread.
-        store.complete(id, result);
-        return result;
     }
 
     private void finish(long id, ProposalResult result, Throwable failure) {
@@ -111,7 +128,7 @@ public class AiJobService {
      */
     boolean idle() {
         ThreadPoolExecutor pool = (ThreadPoolExecutor) workers;
-        return pool.getActiveCount() == 0 && pool.getQueue().isEmpty();
+        return pool.getActiveCount() == 0 && pool.getQueue().isEmpty() && slots.availablePermits() == capacity;
     }
 
     @EventListener(ApplicationReadyEvent.class)
