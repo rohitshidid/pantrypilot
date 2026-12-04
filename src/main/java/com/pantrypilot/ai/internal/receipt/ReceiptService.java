@@ -42,6 +42,8 @@ public class ReceiptService {
     // "BANANAS 6CT" or "EGGS 12PK": one line on the receipt, several items in the pack.
     private static final Pattern PACK_SIZE = Pattern.compile("(?i)\\b(\\d{1,3})\\s?(?:ct|pk|pack|count)\\b");
     private static final Pattern DOZEN = Pattern.compile("(?i)\\b(?:doz|dozen|dz)\\b");
+    private static final java.util.Set<String> DOZEN_WORDS = java.util.Set.of("doz", "dozen", "dozens", "dz");
+    private static final BigDecimal DOZEN_SIZE = BigDecimal.valueOf(12);
 
     private final OcrEngine ocr;
     private final LlmReceiptParser llmParser;
@@ -87,8 +89,7 @@ public class ReceiptService {
 
         List<DetectedLine> detected = new ArrayList<>();
         for (ReceiptLine line : receipt.lines()) {
-            Measured measured = UnitNormalizer.normalize(line.quantity(), line.unitWord())
-                    .orElse(new Measured(line.quantity(), Unit.COUNT));
+            Measured measured = measure(line.quantity(), line.unitWord());
             measured = withPackSize(line.rawText(), measured);
             if (measured.quantity().signum() <= 0) {
                 continue;
@@ -116,6 +117,22 @@ public class ReceiptService {
                 : ocrText);
         return proposals.build(
                 householdId, userId, Source.RECEIPT, Direction.IN, null, null, detected, warnings, meta);
+    }
+
+    /**
+     * Converts the model's quantity and unit word to a base unit. For "EGGS LARGE DOZ" some models
+     * answer {@code quantity 12, unit "dozen"}: they have already counted the eggs, and multiplying
+     * by 12 again would give 144. A whole number of dozens on one receipt line (12, 24, ...) is
+     * therefore taken as the count itself; 1 or 2 dozen still becomes 12 or 24.
+     */
+    static Measured measure(BigDecimal quantity, String unitWord) {
+        if (quantity != null && unitWord != null
+                && DOZEN_WORDS.contains(unitWord.toLowerCase(java.util.Locale.ROOT).replaceAll("[.\\s]", ""))
+                && quantity.compareTo(DOZEN_SIZE) >= 0
+                && quantity.remainder(DOZEN_SIZE).signum() == 0) {
+            return new Measured(quantity.stripTrailingZeros().setScale(0), Unit.COUNT);
+        }
+        return UnitNormalizer.normalize(quantity, unitWord).orElse(new Measured(quantity, Unit.COUNT));
     }
 
     /**

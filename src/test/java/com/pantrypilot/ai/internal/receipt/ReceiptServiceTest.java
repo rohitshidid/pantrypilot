@@ -129,6 +129,33 @@ class ReceiptServiceTest {
     }
 
     @Test
+    void eggsTheModelAlreadyCountedInDozensAreNotMultipliedAgain() {
+        ocrText = """
+                EGGS LARGE DOZ       3.99
+                EGGS 2 DOZ           7.50
+                """;
+        // What llama3.1:8b answered for a real scan: it gave 12 eggs but kept the unit word "dozen".
+        llm.answer("""
+                {"store":null,"purchaseDate":null,"lines":[
+                  {"rawText":"EGGS LARGE DOZ","name":"eggs","quantity":12,"unit":"dozen","lineTotal":3.99,"confidence":0.9},
+                  {"rawText":"EGGS 2 DOZ","name":"eggs","quantity":2,"unit":"doz","lineTotal":7.50,"confidence":0.9}]}""");
+
+        List<ProposedLine> lines = service().process(TestImages.blankPng(), 1, 1).proposal().lines();
+
+        assertThat(lines.get(0).quantity()).isEqualByComparingTo("12");
+        assertThat(lines.get(0).unitPrice()).isEqualByComparingTo("0.3325");
+        assertThat(lines.get(1).quantity()).isEqualByComparingTo("24");
+    }
+
+    @Test
+    void dozenWordsConvertUnlessTheCountIsAlreadyThere() {
+        assertThat(ReceiptService.measure(new java.math.BigDecimal("1"), "dozen").quantity()).isEqualByComparingTo("12");
+        assertThat(ReceiptService.measure(new java.math.BigDecimal("12"), "DOZ.").quantity()).isEqualByComparingTo("12");
+        assertThat(ReceiptService.measure(new java.math.BigDecimal("24"), "dozens").quantity()).isEqualByComparingTo("24");
+        assertThat(ReceiptService.measure(new java.math.BigDecimal("2"), "lb").unit()).isEqualTo(Unit.G);
+    }
+
+    @Test
     void aLineTheModelCannotPointToInTheOcrTextLosesConfidence() {
         llm.answer("""
                 {"store":null,"purchaseDate":"last tuesday","lines":[
